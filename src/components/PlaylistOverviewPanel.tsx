@@ -181,6 +181,35 @@ export const PlaylistOverviewPanel: React.FC<PlaylistOverviewPanelProps> = ({
     [lyricsLineRefs]
   );
 
+  // Track exiting line for smooth single-line lyric swap in Main side-player view
+  const currentLiveLine = activeIndex >= 0 && activeLines[activeIndex] ? activeLines[activeIndex] : null;
+  const [exitingLine, setExitingLine] = useState<{ key: string; text: string; romanized?: string } | null>(null);
+  const prevLiveRef = useRef<{ index: number; line: LyricLine | null; trackId?: string }>({
+    index: -1,
+    line: null,
+    trackId: undefined,
+  });
+
+  React.useEffect(() => {
+    const prev = prevLiveRef.current;
+    if (prev.trackId !== currentTrack?.id) {
+      setExitingLine(null);
+      prevLiveRef.current = { index: activeIndex, line: currentLiveLine, trackId: currentTrack?.id };
+      return;
+    }
+    if (prev.index !== activeIndex && prev.line) {
+      setExitingLine({
+        key: `${prev.index}-${prev.line.time}`,
+        text: prev.line.text,
+        romanized: prev.line.romanized,
+      });
+      const timer = window.setTimeout(() => setExitingLine(null), 260);
+      prevLiveRef.current = { index: activeIndex, line: currentLiveLine, trackId: currentTrack?.id };
+      return () => window.clearTimeout(timer);
+    }
+    prevLiveRef.current = { index: activeIndex, line: currentLiveLine, trackId: currentTrack?.id };
+  }, [activeIndex, currentLiveLine, currentTrack?.id]);
+
   const { avatarUrl: artistAvatarUrl, primaryArtist } = useArtistAvatar(currentTrack?.artist);
 
   const coverUrl = useTrackCover(
@@ -360,13 +389,13 @@ export const PlaylistOverviewPanel: React.FC<PlaylistOverviewPanelProps> = ({
       </div>
 
       {/* 3. Scrollable Middle Body */}
-      {/* Mode 1: Main (Now Playing View with Liquid Bleed Artwork matching Figma) */}
+      {/* Mode 1: Main (Now Playing View with Liquid Bleed Artwork + Single-Line Live Lyric Spotlight) */}
       {activeTab === 'main' && (
-        <div className="animate-tab-enter flex-1 overflow-y-auto px-5 pb-4 flex flex-col scrollbar-none relative z-10">
+        <div className="animate-tab-enter flex-1 overflow-y-auto px-5 pb-2 flex flex-col justify-between scrollbar-none relative z-10">
           {/* Edge-to-Edge Artwork with Downward Gradient Melt */}
           <div className="relative w-full flex flex-col items-center pt-1">
             <div
-              className="relative w-full aspect-square max-h-[300px] overflow-hidden rounded-2xl shadow-[0_20px_40px_rgba(0,0,0,0.6)] animate-apple-glow group cursor-pointer transition-transform duration-500 apple-spring hover:scale-[1.02] active:scale-[0.98]"
+              className="relative w-full aspect-square max-h-[296px] overflow-hidden rounded-2xl shadow-[0_20px_40px_rgba(0,0,0,0.6)] animate-apple-glow group cursor-pointer transition-transform duration-500 apple-spring hover:scale-[1.02] active:scale-[0.98]"
               style={{
                 WebkitMaskImage:
                   'linear-gradient(to bottom, rgba(0,0,0,1) 65%, rgba(0,0,0,0) 100%)',
@@ -387,36 +416,57 @@ export const PlaylistOverviewPanel: React.FC<PlaylistOverviewPanelProps> = ({
                 </div>
               )}
             </div>
+          </div>
 
-            {/* Featured Artists Section (Figma node) */}
-            {currentTrack?.artist && (
-              <div className="w-full mt-4 px-1">
-                <h4 className="text-sm font-bold text-white tracking-wide">
-                  Featured Artists
-                </h4>
-                <div
-                  onClick={() => onNavigateToArtist?.(primaryArtist || currentTrack.artist)}
-                  className="flex flex-col items-start mt-3 cursor-pointer group"
-                >
-                  <div className="w-14 h-14 rounded-full overflow-hidden bg-white/10 flex items-center justify-center shadow-lg ring-1 ring-white/20 group-hover:ring-white/50 group-hover:scale-105 active:scale-95 transition-all duration-300 apple-spring">
-                    {artistAvatarUrl ? (
-                      <img
-                        src={artistAvatarUrl}
-                        alt={primaryArtist || currentTrack.artist}
-                        className="w-full h-full object-cover select-none"
-                      />
-                    ) : (
-                      <div className="w-full h-full bg-gradient-to-tr from-white/15 to-white/25 flex items-center justify-center text-white/90 font-bold text-base select-none">
-                        {primaryArtist ? primaryArtist.charAt(0).toUpperCase() : <User size={22} className="text-white/80" />}
-                      </div>
-                    )}
-                  </div>
-                  <span className="mt-2 text-xs font-semibold text-white/90 group-hover:underline max-w-[140px] truncate transition-colors">
-                    {primaryArtist || currentTrack.artist}
-                  </span>
-                </div>
+          {/* Single-Line Live Lyric Spotlight sitting directly above track title */}
+          <div
+            onClick={() => activeLines.length > 0 && setActiveTab('lyrics')}
+            className={`w-full pt-4 pb-1 px-0.5 min-h-[76px] flex flex-col justify-end relative overflow-hidden ${
+              activeLines.length > 0 ? 'cursor-pointer group' : ''
+            }`}
+            title={activeLines.length > 0 ? 'Lihat semua lirik' : undefined}
+          >
+            {exitingLine && (
+              <div
+                key={`exit-${exitingLine.key}`}
+                className="animate-single-lyric-out pointer-events-none absolute inset-x-0.5 bottom-1"
+              >
+                <p className="text-[17px] font-bold text-white leading-snug line-clamp-2">
+                  {romanizeLyrics && exitingLine.romanized && romanizeMode === 'replace'
+                    ? exitingLine.romanized
+                    : exitingLine.text}
+                </p>
+                {romanizeLyrics && exitingLine.romanized && romanizeMode === 'sub' && (
+                  <p className="text-[11px] font-medium text-white/65 mt-0.5 line-clamp-1">
+                    {exitingLine.romanized}
+                  </p>
+                )}
               </div>
             )}
+
+            {currentLiveLine ? (
+              <div key={`live-${activeIndex}-${currentLiveLine.time}`} className="animate-single-lyric">
+                <p
+                  className="text-[17px] font-bold text-white leading-snug line-clamp-2 group-hover:text-white/90 transition-colors"
+                  style={{ textShadow: '0 2px 16px rgba(0,0,0,0.55)' }}
+                >
+                  {romanizeLyrics && currentLiveLine.romanized && romanizeMode === 'replace'
+                    ? currentLiveLine.romanized
+                    : currentLiveLine.text}
+                </p>
+                {romanizeLyrics && currentLiveLine.romanized && romanizeMode === 'sub' && (
+                  <p className="text-[11px] font-medium text-white/75 mt-0.5 line-clamp-1">
+                    {currentLiveLine.romanized}
+                  </p>
+                )}
+              </div>
+            ) : !isLyricsLoading && activeLines.length > 0 ? (
+              <p className="text-sm font-medium text-white/40 truncate animate-pulse">
+                {romanizeLyrics && activeLines[0].romanized && romanizeMode === 'replace'
+                  ? activeLines[0].romanized
+                  : activeLines[0].text}
+              </p>
+            ) : null}
           </div>
         </div>
       )}
@@ -800,6 +850,36 @@ export const PlaylistOverviewPanel: React.FC<PlaylistOverviewPanelProps> = ({
             <Shuffle size={18} />
           </button>
         </div>
+
+        {/* Compact Featured Artists Footer (relocated below playback controls in Main view) */}
+        {activeTab === 'main' && currentTrack?.artist && (
+          <div
+            onClick={() => onNavigateToArtist?.(primaryArtist || currentTrack.artist)}
+            className="mt-3 pt-2.5 flex items-center justify-between cursor-pointer group"
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-7 h-7 rounded-full overflow-hidden bg-white/10 flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform">
+                {artistAvatarUrl ? (
+                  <img
+                    src={artistAvatarUrl}
+                    alt={primaryArtist || currentTrack.artist}
+                    className="w-full h-full object-cover select-none"
+                  />
+                ) : (
+                  <span className="text-[11px] font-bold text-white/85">
+                    {primaryArtist ? primaryArtist.charAt(0).toUpperCase() : <User size={13} className="text-white/80" />}
+                  </span>
+                )}
+              </div>
+              <div className="min-w-0">
+                <p className="text-[10px] text-white/45 leading-none">Featured Artists</p>
+                <p className="text-xs font-medium text-white/85 group-hover:underline truncate mt-0.5">
+                  {primaryArtist || currentTrack.artist}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </aside>
   );
