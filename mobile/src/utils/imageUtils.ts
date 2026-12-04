@@ -23,7 +23,7 @@ export function upgradeThumbnailUrl(url?: string, videoId?: string): string {
 
   // YouTube static video thumbnails
   if (url.includes('i.ytimg.com')) {
-    if (url.includes('default.jpg') && !url.includes('hqdefault.jpg') && !url.includes('maxresdefault.jpg')) {
+    if (url.includes('mqdefault.jpg') || (url.includes('default.jpg') && !url.includes('hqdefault.jpg') && !url.includes('maxresdefault.jpg'))) {
       return url.replace(/(?:default|mqdefault|sddefault)\.jpg/, 'hqdefault.jpg');
     }
   }

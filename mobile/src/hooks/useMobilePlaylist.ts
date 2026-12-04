@@ -5,118 +5,25 @@ const STORAGE_KEY = 'aura_mobile_playlist_v3_figma';
 const QUEUE_STORAGE_KEY = 'aura_mobile_queue_v3_figma';
 const CURRENT_INDEX_KEY = 'aura_mobile_current_index_v3_figma';
 
-export const INITIAL_MOBILE_TRACKS: Track[] = [
-  {
-    id: 'figma-1',
-    title: 'Toxic',
-    artist: 'Britney Spears',
-    album: 'In the Zone',
-    duration: 200,
-    sourceType: 'youtube',
-    url: 'https://www.youtube.com/watch?v=LOZuxwVk7TU',
-    thumbnailUrl: '/assets/cover_britney_toxic.png',
-    dateAdded: Date.now(),
-  },
-  {
-    id: 'figma-2',
-    title: 'Around the World',
-    artist: 'Daft Punk',
-    album: 'Homework',
-    duration: 238,
-    sourceType: 'youtube',
-    url: 'https://www.youtube.com/watch?v=K0HSD_i2DvA',
-    thumbnailUrl: '/assets/cover_daft_punk.png',
-    dateAdded: Date.now() - 1000,
-  },
-  {
-    id: 'figma-3',
-    title: 'In the End',
-    artist: 'LINKIN PARK',
-    album: 'Hybrid Theory',
-    duration: 216,
-    sourceType: 'youtube',
-    url: 'https://www.youtube.com/watch?v=eVTXPUF4Oz4',
-    thumbnailUrl: '/assets/cover748_0643063b.png',
-    dateAdded: Date.now() - 2000,
-  },
-  {
-    id: 'figma-4',
-    title: 'Blinding Lights',
-    artist: 'The Weeknd',
-    album: 'After Hours',
-    duration: 200,
-    sourceType: 'youtube',
-    url: 'https://www.youtube.com/watch?v=4NRXx6U8ABQ',
-    thumbnailUrl: '/assets/cover750_718c959e.png',
-    dateAdded: Date.now() - 3000,
-  },
-  {
-    id: 'figma-5',
-    title: 'Chop Suey!',
-    artist: 'System of a Down',
-    album: 'Toxicity',
-    duration: 210,
-    sourceType: 'youtube',
-    url: 'https://www.youtube.com/watch?v=CSvFpBOe8eY',
-    thumbnailUrl: '/assets/cover749_697d7b55.png',
-    dateAdded: Date.now() - 4000,
-  },
-  {
-    id: 'figma-6',
-    title: 'Circles',
-    artist: 'Post Malone',
-    album: "Hollywood's Bleeding",
-    duration: 215,
-    sourceType: 'youtube',
-    url: 'https://www.youtube.com/watch?v=wXhTHyIgQ_U',
-    thumbnailUrl: '/assets/cover751_bdc69831.png',
-    dateAdded: Date.now() - 5000,
-  },
-  {
-    id: 'figma-7',
-    title: 'Tití Me Preguntó',
-    artist: 'Bad Bunny',
-    album: 'Un Verano Sin Ti',
-    duration: 243,
-    sourceType: 'youtube',
-    url: 'https://www.youtube.com/watch?v=Cr8K88UcO0s',
-    thumbnailUrl: '/assets/cover752_99add504.png',
-    dateAdded: Date.now() - 6000,
-  },
-  {
-    id: 'figma-8',
-    title: 'Enter Sandman',
-    artist: 'Metallica',
-    album: 'Metallica',
-    duration: 331,
-    sourceType: 'youtube',
-    url: 'https://www.youtube.com/watch?v=CD-E-LDc384',
-    thumbnailUrl: '/assets/cover755_dcfe9b5a.png',
-    dateAdded: Date.now() - 7000,
-  },
-  {
-    id: 'figma-9',
-    title: 'The Reason',
-    artist: 'Hoobastank',
-    album: 'The Reason',
-    duration: 232,
-    sourceType: 'youtube',
-    url: 'https://www.youtube.com/watch?v=fV4DiAyExN0',
-    thumbnailUrl: '/assets/cover747_e84f19dd.png',
-    dateAdded: Date.now() - 8000,
-  },
-  {
-    id: 'figma-10',
-    title: 'Master of Puppets',
-    artist: 'Metallica',
-    album: 'Master of Puppets',
-    duration: 515,
-    sourceType: 'youtube',
-    url: 'https://www.youtube.com/watch?v=E0ozmU9cJDg',
-    thumbnailUrl: '/assets/cover754_a152c468.png',
-    dateAdded: Date.now() - 9000,
-  },
-];
+export const INITIAL_MOBILE_TRACKS: Track[] = [];
+
+// Helper to filter out legacy template dummy songs
+const isRealUserTrack = (t: any): boolean => {
+  if (!t || !t.id || typeof t.title !== 'string') return false;
+  if (t.id.startsWith('figma-')) return false;
+  const legacyTitles = new Set([
+    'Toxic',
+    'Around the World',
+    'In the End',
+    'Chop Suey!',
+    'Circles',
+    'Tití Me Preguntó',
+    'Enter Sandman',
+    'The Reason',
+    'Master of Puppets',
+  ]);
+  return !legacyTitles.has(t.title);
+};
 
 export function useMobilePlaylist() {
   const [tracks, setTracks] = useState<Track[]>(() => {
@@ -124,14 +31,12 @@ export function useMobilePlaylist() {
       const saved = localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          // If stored data was the old fake figma dummy data, clear it for a clean start
-          const hasOldDummyOnly = parsed.length > 0 && parsed.every((t: any) => t.id?.startsWith('figma-'));
-          if (!hasOldDummyOnly) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const cleaned = parsed.filter(isRealUserTrack);
+          return cleaned;
         }
       }
     } catch {}
-    // Clean, genuine empty library for new users!
     return [];
   });
 
@@ -140,9 +45,9 @@ export function useMobilePlaylist() {
       const savedQ = localStorage.getItem(QUEUE_STORAGE_KEY);
       if (savedQ) {
         const parsed = JSON.parse(savedQ);
-        if (Array.isArray(parsed)) {
-          const hasOldDummyOnly = parsed.length > 0 && parsed.every((t: any) => t.id?.startsWith('figma-'));
-          if (!hasOldDummyOnly && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const cleaned = parsed.filter(isRealUserTrack);
+          return cleaned;
         }
       }
     } catch {}
@@ -157,12 +62,21 @@ export function useMobilePlaylist() {
         if (!isNaN(idx)) return idx;
       }
     } catch {}
-    return 0;
+    return null;
   });
 
   const [isShuffle, setIsShuffle] = useState(false);
   const [repeatMode, setRepeatMode] = useState<RepeatMode>('all');
   const shuffledOrderRef = useRef<number[]>([]);
+
+  // Synchronous refs to prevent React asynchronous state lag when switching playlists or tracks
+  const queueRef = useRef<Track[]>(queue);
+  const currentTrackIndexRef = useRef<number | null>(currentTrackIndex);
+  const repeatModeRef = useRef<RepeatMode>(repeatMode);
+
+  useEffect(() => { queueRef.current = queue; }, [queue]);
+  useEffect(() => { currentTrackIndexRef.current = currentTrackIndex; }, [currentTrackIndex]);
+  useEffect(() => { repeatModeRef.current = repeatMode; }, [repeatMode]);
 
   useEffect(() => {
     try {
@@ -227,75 +141,100 @@ export function useMobilePlaylist() {
   }, []);
 
   const getNextIndex = useCallback((): number | null => {
-    if (queue.length === 0) return null;
-    if (repeatMode === 'one' && currentTrackIndex !== null) {
-      return currentTrackIndex;
+    const q = queueRef.current;
+    const curIdx = currentTrackIndexRef.current;
+    const rep = repeatModeRef.current;
+
+    if (q.length === 0) return null;
+    if (rep === 'one' && curIdx !== null) {
+      return curIdx;
     }
-    if (isShuffle && shuffledOrderRef.current.length === queue.length) {
-      const currentPos = shuffledOrderRef.current.indexOf(currentTrackIndex ?? 0);
+    if (isShuffle && shuffledOrderRef.current.length === q.length) {
+      const currentPos = shuffledOrderRef.current.indexOf(curIdx ?? 0);
       if (currentPos !== -1 && currentPos + 1 < shuffledOrderRef.current.length) {
         return shuffledOrderRef.current[currentPos + 1];
       }
-      if (repeatMode === 'all') {
+      if (rep === 'all') {
         return shuffledOrderRef.current[0];
       }
       return null;
     }
-    const current = currentTrackIndex ?? -1;
-    if (current + 1 < queue.length) {
+    const current = curIdx ?? -1;
+    if (current + 1 < q.length) {
       return current + 1;
     }
-    if (repeatMode === 'all') {
-      return 0;
+    if (rep === 'all') {
+      return 0; // Wraps smoothly to start of playlist
     }
     return null;
-  }, [queue.length, currentTrackIndex, repeatMode, isShuffle]);
+  }, [isShuffle]);
 
   const getPrevIndex = useCallback((): number | null => {
-    if (queue.length === 0) return null;
-    if (repeatMode === 'one' && currentTrackIndex !== null) {
-      return currentTrackIndex;
+    const q = queueRef.current;
+    const curIdx = currentTrackIndexRef.current;
+    const rep = repeatModeRef.current;
+
+    if (q.length === 0) return null;
+    if (rep === 'one' && curIdx !== null) {
+      return curIdx;
     }
-    if (isShuffle && shuffledOrderRef.current.length === queue.length) {
-      const currentPos = shuffledOrderRef.current.indexOf(currentTrackIndex ?? 0);
+    if (isShuffle && shuffledOrderRef.current.length === q.length) {
+      const currentPos = shuffledOrderRef.current.indexOf(curIdx ?? 0);
       if (currentPos > 0) {
         return shuffledOrderRef.current[currentPos - 1];
       }
-      if (repeatMode === 'all') {
+      if (rep === 'all') {
         return shuffledOrderRef.current[shuffledOrderRef.current.length - 1];
       }
       return null;
     }
-    const current = currentTrackIndex ?? 0;
+    const current = curIdx ?? 0;
     if (current - 1 >= 0) {
       return current - 1;
     }
-    if (repeatMode === 'all') {
-      return queue.length - 1;
+    if (rep === 'all') {
+      return q.length - 1;
     }
     return 0;
-  }, [queue.length, currentTrackIndex, repeatMode, isShuffle]);
+  }, [isShuffle]);
 
-  const playInQueue = useCallback((newQueue: Track[], startIndex: number = 0) => {
+  const playQueue = useCallback((newQueue: Track[], startIndex: number = 0): Track | null => {
+    if (!newQueue || newQueue.length === 0) return null;
+    const clampedIndex = Math.max(0, Math.min(startIndex, newQueue.length - 1));
+    queueRef.current = newQueue;
+    currentTrackIndexRef.current = clampedIndex;
     setQueue(newQueue);
-    setCurrentTrackIndex(startIndex);
+    setCurrentTrackIndex(clampedIndex);
+    return newQueue[clampedIndex];
   }, []);
 
-  const playTrackAtomic = useCallback((track: Track) => {
-    setQueue((prevQueue) => {
-      const existingIdx = prevQueue.findIndex((t) => t.id === track.id);
-      if (existingIdx !== -1) {
-        setCurrentTrackIndex(existingIdx);
-        return prevQueue;
-      }
-      const newQueue = [...prevQueue, track];
-      setCurrentTrackIndex(newQueue.length - 1);
-      return newQueue;
-    });
+  const playInQueue = useCallback((newQueue: Track[], startIndex: number = 0) => {
+    playQueue(newQueue, startIndex);
+  }, [playQueue]);
+
+  const playTrackAtomic = useCallback((track: Track): number => {
+    const prevQueue = queueRef.current;
+    const existingIdx = prevQueue.findIndex((t) => t.id === track.id);
+    if (existingIdx !== -1) {
+      currentTrackIndexRef.current = existingIdx;
+      setCurrentTrackIndex(existingIdx);
+      return existingIdx;
+    }
+    const newQueue = [...prevQueue, track];
+    const newIdx = newQueue.length - 1;
+    queueRef.current = newQueue;
+    currentTrackIndexRef.current = newIdx;
+    setQueue(newQueue);
+    setCurrentTrackIndex(newIdx);
+    return newIdx;
   }, []);
 
   const addToQueue = useCallback((newTracks: Track[]) => {
-    setQueue((prev) => [...prev, ...newTracks]);
+    setQueue((prev) => {
+      const next = [...prev, ...newTracks];
+      queueRef.current = next;
+      return next;
+    });
   }, []);
 
   const importTracksToLibrary = useCallback((newTracks: Track[]) => {
@@ -304,18 +243,30 @@ export function useMobilePlaylist() {
       const filtered = newTracks.filter((t) => !existingIds.has(t.id));
       return [...filtered, ...prev];
     });
-    setQueue((prev) => [...prev, ...newTracks]);
+    setQueue((prev) => {
+      const next = [...prev, ...newTracks];
+      queueRef.current = next;
+      return next;
+    });
+  }, []);
+
+  const setCurrentTrackIndexDirect = useCallback((idx: number | null) => {
+    currentTrackIndexRef.current = idx;
+    setCurrentTrackIndex(idx);
   }, []);
 
   return {
     tracks,
     setTracks,
     queue,
+    queueRef,
     currentTrack,
     currentTrackIndex,
-    setCurrentTrackIndex,
+    currentTrackIndexRef,
+    setCurrentTrackIndex: setCurrentTrackIndexDirect,
     isShuffle,
     repeatMode,
+    playQueue,
     playInQueue,
     playTrackAtomic,
     addToQueue,

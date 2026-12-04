@@ -63,8 +63,19 @@ export const MobileMiniPlayer: React.FC<MobileMiniPlayerProps> = ({
     }
 
     const updateFrame = () => {
+      // If audio has not truly started progressing yet, keep progress at 0
+      if (lastSyncTimeRef.current <= 0) {
+        if (progressFillRef.current) {
+          progressFillRef.current.style.transform = 'scaleX(0)';
+        }
+        rafIdRef.current = requestAnimationFrame(updateFrame);
+        return;
+      }
+
       const elapsed = (performance.now() - lastSyncTimestampRef.current) / 1000;
-      const estimatedTime = Math.min(duration, Math.max(0, lastSyncTimeRef.current + elapsed));
+      // Cap elapsed to avoid phantom progress if audio stalls or buffers
+      const cappedElapsed = Math.min(elapsed, 1.2);
+      const estimatedTime = Math.min(duration, Math.max(0, lastSyncTimeRef.current + cappedElapsed));
       const ratio = duration > 0 ? Math.min(1, Math.max(0, estimatedTime / duration)) : 0;
 
       if (progressFillRef.current) {
@@ -136,7 +147,9 @@ export const MobileMiniPlayer: React.FC<MobileMiniPlayerProps> = ({
               <img
                 src={upgradeThumbnailUrl(currentTrack.thumbnailUrl, currentTrack.id)}
                 alt={currentTrack.title}
-                className="w-full h-full object-cover"
+                className={`w-full h-full object-cover ${
+                  currentTrack.thumbnailUrl?.includes('i.ytimg.com') ? 'scale-[1.18]' : ''
+                }`}
                 loading="eager"
                 onError={(e) => {
                   const target = e.currentTarget;
@@ -171,7 +184,7 @@ export const MobileMiniPlayer: React.FC<MobileMiniPlayerProps> = ({
             aria-label="Favorite"
           >
             {isLiked ? (
-              <SFHeartFill size={18} fill="#FA2D48" />
+              <SFHeartFill size={18} fill="#FFFFFF" />
             ) : (
               <SFHeart size={18} fill="#FFFFFF" />
             )}

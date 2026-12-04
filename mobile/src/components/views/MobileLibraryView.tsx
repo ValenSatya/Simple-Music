@@ -25,16 +25,23 @@ import {
 import { MobileDownloadService } from '../../services/mobileDownloadService';
 import { PlaylistTransferService } from '../../services/playlistTransferService';
 import { MobilePlaylistStorage, CustomPlaylist } from '../../services/mobilePlaylistStorage';
+import { ApiClient } from '../../services/apiClient';
 import { MobilePlaylistDetailView } from './MobilePlaylistDetailView';
 import { MobileAlbumDetailView } from './MobileAlbumDetailView';
 import { MobileArtistDetailView } from './MobileArtistDetailView';
 import { MobileSongInfoModal } from '../MobileSongInfoModal';
 import { MobileSongActionMenu } from '../MobileSongActionMenu';
 import { MobileAddToPlaylistModal } from '../MobileAddToPlaylistModal';
+import { CircularDownloadProgress } from '../common/CircularDownloadProgress';
+import { MobileQrScannerModal } from '../MobileQrScannerModal';
+import { Camera } from 'lucide-react';
 
 interface MobileLibraryViewProps {
   tracks: Track[];
+  currentTrack?: Track | null;
+  isPlaying?: boolean;
   onPlayTrack: (track: Track) => void;
+  onPlayPlaylist?: (tracks: Track[], startIndex: number) => void;
   onImportTracks: (tracks: Track[]) => void;
 }
 
@@ -42,13 +49,18 @@ type LibrarySection = 'main' | 'playlists' | 'artists' | 'albums' | 'songs' | 'd
 
 export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
   tracks,
+  currentTrack,
+  isPlaying = false,
   onPlayTrack,
+  onPlayPlaylist,
   onImportTracks,
 }) => {
   const [activeSection, setActiveSection] = useState<LibrarySection>('main');
   const [downloadedTracks, setDownloadedTracks] = useState<Track[]>([]);
   const [totalBytes, setTotalBytes] = useState<number>(0);
   const [showExportModal, setShowExportModal] = useState(false);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [transferToast, setTransferToast] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Dedicated Detail Page States
@@ -106,6 +118,7 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
   };
 
   // Custom playlists synced with MobilePlaylistStorage
+  const [isSyncing, setIsSyncing] = useState(false);
   const [customPlaylists, setCustomPlaylists] = useState<CustomPlaylist[]>(() => {
     return MobilePlaylistStorage.getPlaylists();
   });
@@ -114,6 +127,19 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
     const unsubPl = MobilePlaylistStorage.subscribe((updated) => setCustomPlaylists(updated));
     return unsubPl;
   }, []);
+
+  const handleManualSync = async () => {
+    triggerHaptic(12);
+    setIsSyncing(true);
+    try {
+      await ApiClient.syncAll();
+      setCustomPlaylists(MobilePlaylistStorage.getPlaylists());
+    } catch (e) {
+      console.warn('Manual sync error:', e);
+    } finally {
+      setTimeout(() => setIsSyncing(false), 600);
+    }
+  };
 
   const triggerHaptic = (ms: number = 8) => {
     try {
@@ -136,6 +162,48 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
     return unsub;
   }, []);
 
+  // Intercept hardware back button for all modals and sub-views inside Library
+  useEffect(() => {
+    const handleHardwareBack = (e: Event) => {
+      if (songInfoTrack) {
+        e.preventDefault();
+        setSongInfoTrack(null);
+      } else if (actionMenuTrack) {
+        e.preventDefault();
+        setActionMenuTrack(null);
+      } else if (addToPlaylistTrack) {
+        e.preventDefault();
+        setAddToPlaylistTrack(null);
+      } else if (showExportModal) {
+        e.preventDefault();
+        setShowExportModal(false);
+      } else if (selectedPlaylist) {
+        e.preventDefault();
+        setSelectedPlaylist(null);
+      } else if (selectedAlbum) {
+        e.preventDefault();
+        setSelectedAlbum(null);
+      } else if (selectedArtist) {
+        e.preventDefault();
+        setSelectedArtist(null);
+      } else if (activeSection !== 'main') {
+        e.preventDefault();
+        setActiveSection('main');
+      }
+    };
+    window.addEventListener('hardwareBack', handleHardwareBack);
+    return () => window.removeEventListener('hardwareBack', handleHardwareBack);
+  }, [
+    songInfoTrack,
+    actionMenuTrack,
+    addToPlaylistTrack,
+    showExportModal,
+    selectedPlaylist,
+    selectedAlbum,
+    selectedArtist,
+    activeSection,
+  ]);
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -157,13 +225,13 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
   const handleExportJSON = () => {
     triggerHaptic(8);
     setShowExportModal(false);
-    PlaylistTransferService.exportToJSON('Koleksi_AuraAudio', tracks);
+    PlaylistTransferService.exportToJSON('Koleksi_Simple_Music', tracks);
   };
 
   const handleExportM3U = () => {
     triggerHaptic(8);
     setShowExportModal(false);
-    PlaylistTransferService.exportToM3U('Koleksi_AuraAudio', tracks);
+    PlaylistTransferService.exportToM3U('Koleksi_Simple_Music', tracks);
   };
 
   const handleCreatePlaylist = () => {
@@ -203,8 +271,9 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
     return `${mb.toFixed(1)} MB`;
   };
 
+  const totalPlaylists = customPlaylists.length + (tracks.length > 0 ? 1 : 0);
   const librarySections = [
-    { id: 'playlists' as const, label: 'Playlists', count: `${1 + customPlaylists.length} Playlists`, icon: SFListBullet },
+    { id: 'playlists' as const, label: 'Playlists', count: `${totalPlaylists} Playlists`, icon: SFListBullet },
     { id: 'artists' as const, label: 'Artists', count: `${new Set(tracks.map((t) => t.artist)).size} Artists`, icon: SFPersonCropCircle },
     { id: 'albums' as const, label: 'Albums', count: `${new Set(tracks.map((t) => t.album || t.title)).size} Albums`, icon: SFDisc },
     { id: 'songs' as const, label: 'Songs', count: `${tracks.length} Songs`, icon: SFMusicNote },
@@ -244,15 +313,32 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
       <>
         <MobilePlaylistDetailView
           playlist={selectedPlaylist}
+          currentTrack={currentTrack}
+          isPlaying={isPlaying}
           onBack={() => setSelectedPlaylist(null)}
-          onPlayTrack={onPlayTrack}
+          onPlayTrack={(track) => {
+            const idx = selectedPlaylist.tracks.findIndex((t) => t.id === track.id);
+            if (onPlayPlaylist) {
+              onPlayPlaylist(selectedPlaylist.tracks, idx >= 0 ? idx : 0);
+            } else {
+              onPlayTrack(track);
+            }
+          }}
           onPlayAll={(tr, idx) => {
-            const t = tr[idx || 0];
-            if (t) onPlayTrack(t);
+            if (onPlayPlaylist) {
+              onPlayPlaylist(tr, idx ?? 0);
+            } else if (tr[idx ?? 0]) {
+              onPlayTrack(tr[idx ?? 0]);
+            }
           }}
           onShuffle={(tr) => {
-            const t = tr[Math.floor(Math.random() * tr.length)];
-            if (t) onPlayTrack(t);
+            // Shuffle ONLY the tracks from this playlist!
+            const shuffled = [...tr].sort(() => Math.random() - 0.5);
+            if (onPlayPlaylist) {
+              onPlayPlaylist(shuffled, 0);
+            } else if (shuffled[0]) {
+              onPlayTrack(shuffled[0]);
+            }
           }}
           onOpenSongInfo={(t) => setSongInfoTrack(t)}
         />
@@ -272,14 +358,28 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
         <MobileAlbumDetailView
           album={selectedAlbum}
           onBack={() => setSelectedAlbum(null)}
-          onPlayTrack={onPlayTrack}
+          onPlayTrack={(track) => {
+            const idx = selectedAlbum.tracks.findIndex((t) => t.id === track.id);
+            if (onPlayPlaylist) {
+              onPlayPlaylist(selectedAlbum.tracks, idx >= 0 ? idx : 0);
+            } else {
+              onPlayTrack(track);
+            }
+          }}
           onPlayAll={(tr, idx) => {
-            const t = tr[idx || 0];
-            if (t) onPlayTrack(t);
+            if (onPlayPlaylist) {
+              onPlayPlaylist(tr, idx ?? 0);
+            } else if (tr[idx ?? 0]) {
+              onPlayTrack(tr[idx ?? 0]);
+            }
           }}
           onShuffle={(tr) => {
-            const t = tr[Math.floor(Math.random() * tr.length)];
-            if (t) onPlayTrack(t);
+            const shuffled = [...tr].sort(() => Math.random() - 0.5);
+            if (onPlayPlaylist) {
+              onPlayPlaylist(shuffled, 0);
+            } else if (shuffled[0]) {
+              onPlayTrack(shuffled[0]);
+            }
           }}
           onSelectArtist={(artName) => {
             setSelectedAlbum(null);
@@ -327,13 +427,23 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
             <SFChevronLeft size={20} fill="#FFFFFF" />
             <span>Library</span>
           </button>
-          <button
-            onClick={handleCreatePlaylist}
-            className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex items-center gap-1 active:scale-95"
-          >
-            <SFPlus size={14} fill="#FFFFFF" />
-            New Playlist
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleManualSync}
+              disabled={isSyncing}
+              className="px-3 py-1 rounded-full bg-white/5 border border-white/10 hover:bg-white/10 text-xs font-medium text-neutral-300 flex items-center gap-1.5 active:scale-95 disabled:opacity-50"
+            >
+              <div className={`w-3 h-3 border-2 border-white/30 border-t-white rounded-full flex-shrink-0 ${isSyncing ? 'animate-spin' : ''}`} />
+              <span>{isSyncing ? 'Sinkron...' : 'Sinkronkan'}</span>
+            </button>
+            <button
+              onClick={handleCreatePlaylist}
+              className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/15 text-xs font-semibold text-white flex items-center gap-1 active:scale-95"
+            >
+              <SFPlus size={14} fill="#FFFFFF" />
+              New Playlist
+            </button>
+          </div>
         </div>
 
         <div>
@@ -342,80 +452,39 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
         </div>
 
         <div className="divide-y divide-white/[0.04]">
-          {/* Default Curated Playlists */}
-          <div
-            onClick={() => {
-              triggerHaptic(8);
-              setSelectedPlaylist({
-                id: 'pl_all',
-                name: 'All Songs Collection',
-                description: 'Koleksi lengkap seluruh master rekaman dalam pustaka AuraAudio.',
-                curator: 'AuraAudio Master',
-                coverUrl: '/assets/cover747_e84f19dd.png',
-                tracks: tracks,
-              });
-            }}
-            className="flex items-center gap-3.5 py-3 px-1 hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors cursor-pointer"
-          >
-            <div className="w-14 h-14 rounded-xl overflow-hidden bg-neutral-800 flex items-center justify-center flex-shrink-0 border border-white/10 shadow-sm">
-              <SFMusicNote size={24} fill="#FFFFFF" />
+          {/* All Songs Collection (Only if user has songs in library) */}
+          {tracks.length > 0 && (
+            <div
+              onClick={() => {
+                triggerHaptic(8);
+                setSelectedPlaylist({
+                  id: 'pl_all',
+                  name: 'All Songs Collection',
+                  description: 'Koleksi lengkap seluruh master rekaman dalam pustaka Simple Music.',
+                  curator: 'Simple Music Master',
+                  coverUrl: '/assets/cover747_e84f19dd.png',
+                  tracks: tracks,
+                });
+              }}
+              className="flex items-center gap-3.5 py-3 px-1 hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors cursor-pointer"
+            >
+              <div className="w-14 h-14 rounded-xl overflow-hidden bg-neutral-800 flex items-center justify-center flex-shrink-0 border border-white/10 shadow-sm">
+                <SFMusicNote size={24} fill="#FFFFFF" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="text-[15px] font-semibold text-white truncate">All Songs Collection</h3>
+                <p className="text-xs text-neutral-400 mt-0.5">{tracks.length} Songs • Simple Music Master</p>
+              </div>
+              <SFChevronRight size={14} fill="#8E8E93" />
             </div>
-            <div className="flex-1 min-w-0">
-              <h3 className="text-[15px] font-semibold text-white truncate">All Songs Collection</h3>
-              <p className="text-xs text-neutral-400 mt-0.5">{tracks.length} Songs • AuraAudio Master</p>
-            </div>
-            <SFChevronRight size={14} fill="#8E8E93" />
-          </div>
+          )}
 
-          <div
-            onClick={() => {
-              triggerHaptic(8);
-              const rockTracks = tracks.filter((t) => /linkin|metallica|system|rock|heavy/i.test(t.title + t.artist));
-              setSelectedPlaylist({
-                id: 'pl_rock',
-                name: 'Rock & Heavy Hits',
-                description: 'Anthems bertenaga tinggi dari band-band legendaris dunia.',
-                curator: 'Apple Music Rock',
-                coverUrl: '/assets/cover748_0643063b.png',
-                tracks: rockTracks.length > 0 ? rockTracks : tracks.slice(0, 4),
-              });
-            }}
-            className="flex items-center gap-3.5 py-3 px-1 hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors cursor-pointer"
-          >
-            <div className="w-14 h-14 rounded-xl overflow-hidden bg-neutral-800 flex items-center justify-center flex-shrink-0 border border-white/10 shadow-sm">
-              <SFDisc size={24} fill="#FFFFFF" />
+          {/* User Custom Playlists */}
+          {customPlaylists.length === 0 && tracks.length === 0 && (
+            <div className="py-16 text-center text-xs text-neutral-400">
+              Belum ada daftar putar. Ketuk tombol + di atas untuk membuat playlist baru.
             </div>
-            <div className="flex-1 min-w-0">
-              <h3 className="text-[15px] font-semibold text-white truncate">Rock & Heavy Hits</h3>
-              <p className="text-xs text-neutral-400 mt-0.5">Linkin Park, Metallica, System of a Down</p>
-            </div>
-            <SFChevronRight size={14} fill="#8E8E93" />
-          </div>
-
-          <div
-            onClick={() => {
-              triggerHaptic(8);
-              const popTracks = tracks.filter((t) => /britney|daft|weeknd|post|bad/i.test(t.artist));
-              setSelectedPlaylist({
-                id: 'pl_pop',
-                name: 'Pop & Dance Essentials',
-                description: 'Trek paling memikat dan menduduki puncak tangga lagu global.',
-                curator: 'Apple Music Pop',
-                coverUrl: '/assets/cover_britney_toxic.png',
-                tracks: popTracks.length > 0 ? popTracks : tracks.slice(0, 4),
-              });
-            }}
-            className="flex items-center gap-3.5 py-3 px-1 hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors cursor-pointer"
-          >
-            <div className="w-14 h-14 rounded-xl overflow-hidden bg-neutral-800 flex items-center justify-center flex-shrink-0 border border-white/10 shadow-sm">
-              <SFListBullet size={24} fill="#FFFFFF" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <h3 className="text-[15px] font-semibold text-white truncate">Pop & Dance Essentials</h3>
-              <p className="text-xs text-neutral-400 mt-0.5">Britney Spears, Daft Punk, Post Malone</p>
-            </div>
-            <SFChevronRight size={14} fill="#8E8E93" />
-          </div>
+          )}
 
           {/* User Custom Playlists */}
           {customPlaylists.map((pl) => (
@@ -435,11 +504,23 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
               className="flex items-center gap-3.5 py-3 px-1 hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors cursor-pointer"
             >
               <div className="w-14 h-14 rounded-xl overflow-hidden bg-neutral-800 flex items-center justify-center flex-shrink-0 border border-white/10 shadow-sm">
-                {pl.coverUrl ? (
-                  <img src={pl.coverUrl} alt="" className="w-full h-full object-cover" />
-                ) : (
-                  <SFMusicNote size={24} fill="#FFFFFF" />
-                )}
+                <img
+                  src={pl.coverUrl || (pl.tracks[0]?.id ? `https://i.ytimg.com/vi/${pl.tracks[0].id}/mqdefault.jpg` : '')}
+                  alt=""
+                  className="w-full h-full object-cover"
+                  onError={(e) => {
+                    const t = e.currentTarget;
+                    const firstVid = pl.tracks[0]?.id;
+                    if (firstVid && !t.src.includes(firstVid)) {
+                      t.src = `https://i.ytimg.com/vi/${firstVid}/mqdefault.jpg`;
+                    } else {
+                      t.style.display = 'none';
+                      if (t.parentElement) {
+                        t.parentElement.innerHTML = '<div class=\"w-full h-full flex items-center justify-center text-neutral-400\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M9 18V5l12-2v13\"></path><circle cx=\"6\" cy=\"18\" r=\"3\"></circle><circle cx=\"18\" cy=\"16\" r=\"3\"></circle></svg></div>';
+                      }
+                    }
+                  }}
+                />
               </div>
               <div className="flex-1 min-w-0">
                 <h3 className="text-[15px] font-semibold text-white truncate">{pl.name}</h3>
@@ -682,31 +763,61 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
                 Tidak ada lagu yang cocok dengan kriteria pencarian.
               </div>
             ) : (
-              displayedSongs.map((track) => {
+              displayedSongs.map((track, songIdx) => {
                 const isDownloaded = downloadedTracks.some((d) => d.id === track.id);
+                const currentPct = MobileDownloadService.getProgress(track.id);
+                const isDownloadingThis = currentPct !== null && currentPct !== undefined;
                 const isFav = favoriteIds.has(track.id);
+                const isCurrent =
+                  !!currentTrack &&
+                  (currentTrack.id === track.id ||
+                    (currentTrack.title.toLowerCase() === track.title.toLowerCase() &&
+                      currentTrack.artist.toLowerCase() === track.artist.toLowerCase()));
 
                 return (
                   <div
                     key={track.id}
                     onClick={() => {
                       triggerHaptic(8);
-                      onPlayTrack(track);
+                      if (onPlayPlaylist) {
+                        onPlayPlaylist(displayedSongs, songIdx);
+                      } else {
+                        onPlayTrack(track);
+                      }
                     }}
-                    className="flex items-center justify-between py-2.5 px-0.5 hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors cursor-pointer group"
+                    className={`flex items-center justify-between py-2.5 px-2.5 rounded-xl transition-colors cursor-pointer group ${
+                      isCurrent
+                        ? 'bg-white/[0.08]'
+                        : 'hover:bg-white/[0.04] active:bg-white/[0.08]'
+                    }`}
                   >
                     {/* Left: Artwork + Title & Artist */}
                     <div className="flex items-center gap-3.5 min-w-0 flex-1">
                       <div className="w-12 h-12 rounded-[8px] overflow-hidden bg-neutral-900 border border-white/5 flex-shrink-0 flex items-center justify-center shadow-sm">
-                        {track.thumbnailUrl ? (
-                          <img src={track.thumbnailUrl} alt="" className="w-full h-full object-cover" />
-                        ) : (
-                          <SFMusicNote size={18} fill="rgba(255,255,255,0.4)" />
-                        )}
+                        <img
+                          src={track.thumbnailUrl || (track.id ? `https://i.ytimg.com/vi/${track.id}/mqdefault.jpg` : '')}
+                          alt=""
+                          className="w-full h-full object-cover"
+                          loading="lazy"
+                          onError={(e) => {
+                            const t = e.currentTarget;
+                            const vid = track.id || track.url?.match(/(?:v=|\/)([a-zA-Z0-9_-]{11})/)?.[1];
+                            if (vid && !t.src.includes(vid)) {
+                              t.src = `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`;
+                            } else {
+                              t.style.display = 'none';
+                              if (t.parentElement) {
+                                t.parentElement.innerHTML = '<div class=\"w-full h-full flex items-center justify-center text-neutral-500\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M9 18V5l12-2v13\"></path><circle cx=\"6\" cy=\"18\" r=\"3\"></circle><circle cx=\"18\" cy=\"16\" r=\"3\"></circle></svg></div>';
+                              }
+                            }
+                          }}
+                        />
                       </div>
 
                       <div className="min-w-0 flex-1 pr-2">
-                        <h4 className="text-[14.5px] font-medium text-white truncate tracking-tight">
+                        <h4 className={`text-[14.5px] truncate tracking-tight ${
+                          isCurrent ? 'font-semibold text-white' : 'font-normal text-neutral-200'
+                        }`}>
                           {track.title}
                         </h4>
                         <p className="text-[12.5px] text-neutral-400 truncate mt-0.5 font-normal">
@@ -717,28 +828,32 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
 
                     {/* Right Side Actions: Download, Star (Favorite), Ellipsis More */}
                     <div className="flex items-center gap-1.5 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
-                      {/* 1. Download Arrow */}
-                      <button
-                        onClick={async () => {
-                          triggerHaptic(10);
-                          if (isDownloaded) {
-                            await MobileDownloadService.removeDownload(track.id);
-                          } else {
-                            await MobileDownloadService.downloadTrack(track);
-                          }
-                          await loadDownloads();
-                        }}
-                        className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
-                          isDownloaded ? 'text-white' : 'text-white/40 hover:text-white'
-                        }`}
-                        title={isDownloaded ? 'Tersimpan Offline' : 'Unduh Offline'}
-                      >
-                        {isDownloaded ? (
-                          <SFCheckmark size={15} fill="#FFFFFF" />
-                        ) : (
-                          <SFArrowDown size={17} fill="currentColor" />
-                        )}
-                      </button>
+                      {/* 1. Download Progress or Button */}
+                      {isDownloadingThis ? (
+                        <CircularDownloadProgress progress={currentPct} size={26} />
+                      ) : (
+                        <button
+                          onClick={async () => {
+                            triggerHaptic(10);
+                            if (isDownloaded) {
+                              await MobileDownloadService.removeDownload(track.id);
+                            } else {
+                              await MobileDownloadService.downloadTrack(track);
+                            }
+                            await loadDownloads();
+                          }}
+                          className={`w-7 h-7 rounded-full flex items-center justify-center transition-colors active:scale-90 ${
+                            isDownloaded ? 'text-white' : 'text-neutral-400 hover:text-white'
+                          }`}
+                          title={isDownloaded ? 'Tersimpan Offline' : 'Unduh Offline'}
+                        >
+                          {isDownloaded ? (
+                            <SFCheckmark size={14} fill="#FFFFFF" />
+                          ) : (
+                            <SFArrowDown size={17} fill="currentColor" />
+                          )}
+                        </button>
+                      )}
 
                       {/* 2. Favorite Star */}
                       <button
@@ -822,7 +937,23 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
             <SFChevronLeft size={20} fill="#FFFFFF" />
             <span>Library</span>
           </button>
-          <span className="text-xs font-medium text-neutral-400 tabular-nums">{formatBytes(totalBytes)}</span>
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-medium text-neutral-400 tabular-nums">{formatBytes(totalBytes)}</span>
+            {downloadedTracks.length > 0 && (
+              <button
+                onClick={async () => {
+                  triggerHaptic(12);
+                  if (confirm('Hapus seluruh unduhan offline untuk mengosongkan memori?')) {
+                    await MobileDownloadService.clearAllDownloads();
+                    await loadDownloads();
+                  }
+                }}
+                className="text-xs text-red-400/80 hover:text-red-300 active:opacity-70 transition-opacity"
+              >
+                Hapus Semua
+              </button>
+            )}
+          </div>
         </div>
 
         <div>
@@ -831,6 +962,40 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
             {downloadedTracks.length} tracks stored locally on device • Instant 0ms offline playback
           </p>
         </div>
+
+        {downloadedTracks.length > 0 && (
+          <div className="flex gap-3 pt-1 pb-1">
+            <button
+              onClick={() => {
+                triggerHaptic(10);
+                if (onPlayPlaylist && downloadedTracks.length > 0) {
+                  onPlayPlaylist(downloadedTracks, 0);
+                } else if (downloadedTracks[0]) {
+                  onPlayTrack(downloadedTracks[0]);
+                }
+              }}
+              className="flex-1 h-10 rounded-full bg-white text-black font-semibold text-xs flex items-center justify-center gap-2 active:scale-95 shadow-sm transition-transform"
+            >
+              <SFPlayFill size={13} fill="#000000" />
+              Play All ({downloadedTracks.length})
+            </button>
+            <button
+              onClick={() => {
+                triggerHaptic(10);
+                if (onPlayPlaylist && downloadedTracks.length > 0) {
+                  const shuffled = [...downloadedTracks].sort(() => Math.random() - 0.5);
+                  onPlayPlaylist(shuffled, 0);
+                } else if (downloadedTracks[0]) {
+                  onPlayTrack(downloadedTracks[0]);
+                }
+              }}
+              className="flex-1 h-10 rounded-full bg-white/10 hover:bg-white/15 text-white font-semibold text-xs flex items-center justify-center gap-2 active:scale-95 border border-white/10 transition-transform"
+            >
+              <SFShuffle size={13} fill="#FFFFFF" />
+              Shuffle
+            </button>
+          </div>
+        )}
 
         {downloadedTracks.length === 0 ? (
           <div className="py-16 text-center space-y-3">
@@ -842,22 +1007,39 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
           </div>
         ) : (
           <div className="divide-y divide-white/[0.04]">
-            {downloadedTracks.map((track) => (
+            {downloadedTracks.map((track, idx) => (
               <div
                 key={track.id}
                 onClick={() => {
                   triggerHaptic(8);
-                  onPlayTrack(track);
+                  if (onPlayPlaylist) {
+                    onPlayPlaylist(downloadedTracks, idx);
+                  } else {
+                    onPlayTrack(track);
+                  }
                 }}
                 className="flex items-center justify-between py-2.5 px-0.5 hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors cursor-pointer group"
               >
                 <div className="flex items-center gap-3.5 min-w-0 flex-1">
                   <div className="w-12 h-12 rounded-[8px] overflow-hidden bg-neutral-900 border border-white/5 flex-shrink-0 flex items-center justify-center shadow-sm">
-                    {track.thumbnailUrl ? (
-                      <img src={track.thumbnailUrl} alt="" className="w-full h-full object-cover" />
-                    ) : (
-                      <SFMusicNote size={18} fill="rgba(255,255,255,0.4)" />
-                    )}
+                    <img
+                      src={track.thumbnailUrl || (track.id ? `https://i.ytimg.com/vi/${track.id}/mqdefault.jpg` : '')}
+                      alt=""
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                      onError={(e) => {
+                        const t = e.currentTarget;
+                        const vid = track.id || track.url?.match(/(?:v=|\/)([a-zA-Z0-9_-]{11})/)?.[1];
+                        if (vid && !t.src.includes(vid)) {
+                          t.src = `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`;
+                        } else {
+                          t.style.display = 'none';
+                          if (t.parentElement) {
+                            t.parentElement.innerHTML = '<div class=\"w-full h-full flex items-center justify-center text-neutral-500\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M9 18V5l12-2v13\"></path><circle cx=\"6\" cy=\"18\" r=\"3\"></circle><circle cx=\"18\" cy=\"16\" r=\"3\"></circle></svg></div>';
+                          }
+                        }
+                      }}
+                    />
                   </div>
 
                   <div className="min-w-0 flex-1 pr-2">
@@ -971,20 +1153,33 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
                     );
                     if (matchingAlbum) {
                       setSelectedAlbum(matchingAlbum);
+                    } else if (onPlayPlaylist) {
+                      onPlayPlaylist(tracks, idx);
                     } else {
                       onPlayTrack(track);
                     }
                   }}
                   className="liquid-glass p-2.5 rounded-[16px] cursor-pointer active:scale-95 transition-all duration-150 flex flex-col gap-2 shadow-sm border border-white/5"
                 >
-                  <div className="w-full aspect-square rounded-[10px] overflow-hidden bg-neutral-900 relative shadow-sm border border-white/5">
-                    {track.thumbnailUrl ? (
-                      <img src={track.thumbnailUrl} alt={track.title} className="w-full h-full object-cover" />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center">
-                        <SFMusicNote size={24} fill="#8E8E93" />
-                      </div>
-                    )}
+                  <div className="w-full aspect-square rounded-[10px] overflow-hidden bg-neutral-900 relative shadow-sm border border-white/5 flex items-center justify-center">
+                    <img
+                      src={track.thumbnailUrl || (track.id ? `https://i.ytimg.com/vi/${track.id}/mqdefault.jpg` : '')}
+                      alt={track.title}
+                      className="w-full h-full object-cover"
+                      loading="lazy"
+                      onError={(e) => {
+                        const t = e.currentTarget;
+                        const vid = track.id || track.url?.match(/(?:v=|\/)([a-zA-Z0-9_-]{11})/)?.[1];
+                        if (vid && !t.src.includes(vid)) {
+                          t.src = `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`;
+                        } else {
+                          t.style.display = 'none';
+                          if (t.parentElement) {
+                            t.parentElement.innerHTML = '<div class=\"w-full h-full flex items-center justify-center text-neutral-500\"><svg width=\"14\" height=\"14\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M9 18V5l12-2v13\"></path><circle cx=\"6\" cy=\"18\" r=\"3\"></circle><circle cx=\"18\" cy=\"16\" r=\"3\"></circle></svg></div>';
+                          }
+                        }
+                      }}
+                    />
                   </div>
                   <div className="min-w-0 text-left">
                     <h4 className="text-[13.5px] font-semibold text-white truncate leading-tight">{track.title}</h4>
@@ -1023,15 +1218,29 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
               <div className="space-y-2 pt-2">
                 <button
                   onClick={() => {
+                    setShowExportModal(false);
+                    setIsScannerOpen(true);
+                  }}
+                  className="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-white text-black font-medium active:scale-98 transition-all shadow-md"
+                >
+                  <Camera size={20} className="text-black" />
+                  <div className="text-left">
+                    <p className="text-sm font-bold">Transfer dari Laptop (Pindai QR)</p>
+                    <p className="text-xs text-neutral-700">Pindai QR layar laptop untuk transfer instan</p>
+                  </div>
+                </button>
+
+                <button
+                  onClick={() => {
                     if (fileInputRef.current) fileInputRef.current.click();
                     setShowExportModal(false);
                   }}
-                  className="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-white/[0.08] border border-white/10 text-white font-medium active:scale-98 transition-all"
+                  className="w-full flex items-center gap-3 p-3.5 rounded-2xl bg-white/[0.08] text-white font-medium active:scale-98 transition-all"
                 >
                   <SFUpload size={20} fill="#FFFFFF" />
                   <div className="text-left">
-                    <p className="text-sm font-semibold">Import Playlist</p>
-                    <p className="text-xs text-neutral-400">Supports .json, .m3u, .csv</p>
+                    <p className="text-sm font-semibold">Import File (.json, .m3u, .csv)</p>
+                    <p className="text-xs text-neutral-400">Pilih berkas dari penyimpanan HP</p>
                   </div>
                 </button>
 
@@ -1088,6 +1297,28 @@ export const MobileLibraryView: React.FC<MobileLibraryViewProps> = ({
         onClose={() => setSongInfoTrack(null)}
         track={songInfoTrack}
       />
+
+      {/* QR Scanner for Playlist Transfer */}
+      <MobileQrScannerModal
+        isOpen={isScannerOpen}
+        onClose={() => setIsScannerOpen(false)}
+        onSuccess={(data) => {
+          const count = data.playlistsCount || (data.playlists ? data.playlists.length : 0);
+          setTransferToast(
+            count > 0
+              ? `Semua playlist berhasil ditransfer (${count} playlist)`
+              : 'Semua playlist berhasil ditransfer'
+          );
+          setTimeout(() => setTransferToast(null), 4000);
+        }}
+      />
+
+      {/* Toast Notification */}
+      {transferToast && (
+        <div className="fixed top-12 left-1/2 -translate-x-1/2 z-[150] px-4 py-2.5 rounded-full bg-white text-black font-semibold text-xs shadow-2xl animate-in fade-in slide-in-from-top-4 duration-200">
+          {transferToast}
+        </div>
+      )}
     </>
   );
 };

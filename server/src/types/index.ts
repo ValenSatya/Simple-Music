@@ -14,6 +14,7 @@ export interface AlbumItem {
   id: string;
   title: string;
   artist: string;
+  artistId?: string;
   year?: string;
   thumbnailUrl: string;
 }
@@ -29,6 +30,7 @@ export interface AlbumDetail {
   id: string;
   title: string;
   artist: string;
+  artistId?: string;
   year?: string;
   description?: string;
   coverUrl: string;

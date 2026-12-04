@@ -29,7 +29,7 @@ export class PlaylistTransferService {
 
     const jsonString = JSON.stringify(data, null, 2);
     const blob = new Blob([jsonString], { type: 'application/json' });
-    this.triggerFileDownload(blob, `${playlistName.replace(/[\s/\\?%*:|"<>]/g, '_')}_AuraAudio.json`);
+    this.triggerFileDownload(blob, `${playlistName.replace(/[\s/\\?%*:|"<>]/g, '_')}_Simple_Music.json`);
   }
 
   /**

@@ -1,9 +1,11 @@
 import React, { useState, useCallback, useEffect, useRef } from 'react';
+import { App as CapApp } from '@capacitor/app';
 import { Track, MobileTab } from './types/music';
 import { useMobilePlaylist } from './hooks/useMobilePlaylist';
 import { useMobileAudioEngine } from './hooks/useMobileAudioEngine';
 import { MobileYoutubeService } from './services/mobileYoutubeService';
 import { MobileDownloadService } from './services/mobileDownloadService';
+import { MobilePersonalizationService } from './services/mobilePersonalizationService';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { MobileMiniPlayer } from './components/MobileMiniPlayer';
 import { MobileNowPlayingModal } from './components/MobileNowPlayingModal';
@@ -37,55 +39,155 @@ export function App() {
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
-  const [selectedAlbum, setSelectedAlbum] = useState<{
-    id: string;
-    title: string;
-    artist: string;
-    year?: string;
-    coverUrl?: string;
-    tracks: Track[];
-  } | null>(null);
-  const [selectedArtist, setSelectedArtist] = useState<{ id?: string; name: string } | null>(null);
-  const [isLoadingAlbum, setIsLoadingAlbum] = useState(false);
+  
+  // Unified Navigation History Stack: enables step-by-step back popping without jumping too far
+  type NavItem =
+    | { type: 'artist'; id?: string; name: string }
+    | {
+        type: 'album';
+        album: {
+          id: string;
+          title: string;
+          artist: string;
+          artistId?: string;
+          year?: string;
+          coverUrl?: string;
+          tracks: Track[];
+        };
+      };
+
+  const [navStack, setNavStack] = useState<NavItem[]>([]);
   const [syncData, setSyncData] = useState<{ isConnected: boolean; user: any | null }>({
     isConnected: false,
     user: null,
   });
 
-  const handleSelectArtist = useCallback((artistId?: string, artistName?: string) => {
-    if (!artistName && !artistId) return;
-    setSelectedArtist({ id: artistId, name: artistName || 'Artist' });
+  const pushNav = useCallback((item: NavItem) => {
+    setNavStack((prev) => [...prev, item]);
   }, []);
 
-  const handleSelectAlbum = useCallback(async (albumId: string, albumTitle?: string) => {
-    setIsLoadingAlbum(true);
-    try {
-      const detail = await ApiClient.getAlbumDetail(albumId);
-      if (detail && detail.tracks && detail.tracks.length > 0) {
-        setSelectedAlbum({
-          id: detail.id,
-          title: detail.title,
-          artist: detail.artist,
-          year: detail.year,
-          coverUrl: detail.coverUrl,
-          tracks: detail.tracks,
-        });
-      } else {
-        const searchTracks = await ApiClient.searchMusic(albumTitle || albumId);
-        setSelectedAlbum({
+  const popNav = useCallback(() => {
+    setNavStack((prev) => {
+      if (prev.length === 0) return prev;
+      return prev.slice(0, -1);
+    });
+  }, []);
+
+  const clearNav = useCallback(() => {
+    setNavStack([]);
+  }, []);
+
+  const handleSelectArtist = useCallback((artistId?: string, artistName?: string) => {
+    if (!artistName && !artistId) return;
+    pushNav({
+      type: 'artist',
+      id: artistId,
+      name: artistName || 'Artist',
+    });
+  }, [pushNav]);
+
+  const handleSelectAlbum = useCallback(
+    (
+      albumId: string,
+      albumTitle?: string,
+      artistId?: string,
+      coverUrl?: string,
+      artistName?: string,
+      year?: string
+    ) => {
+      if (!albumId && !albumTitle) return;
+      pushNav({
+        type: 'album',
+        album: {
           id: albumId,
           title: albumTitle || 'Album',
-          artist: searchTracks[0]?.artist || 'Artist',
-          coverUrl: searchTracks[0]?.thumbnailUrl,
-          tracks: searchTracks,
-        });
-      }
-    } catch (err) {
-      console.warn('Failed to load album:', err);
-    } finally {
-      setIsLoadingAlbum(false);
+          artist: artistName || 'Artist',
+          artistId,
+          year,
+          coverUrl,
+          tracks: [],
+        },
+      });
+    },
+    [pushNav]
+  );
+
+  // Synchronized state refs for Capacitor native back button listener
+  const isNowPlayingOpenRef = useRef(isNowPlayingOpen);
+  const isEQOpenRef = useRef(isEQOpen);
+  const isAuthOpenRef = useRef(isAuthOpen);
+  const isAuthModalOpenRef = useRef(isAuthModalOpen);
+  const navStackRef = useRef(navStack);
+  const activeTabRef = useRef(activeTab);
+
+  useEffect(() => { isNowPlayingOpenRef.current = isNowPlayingOpen; }, [isNowPlayingOpen]);
+  useEffect(() => { isEQOpenRef.current = isEQOpen; }, [isEQOpen]);
+  useEffect(() => { isAuthOpenRef.current = isAuthOpen; }, [isAuthOpen]);
+  useEffect(() => { isAuthModalOpenRef.current = isAuthModalOpen; }, [isAuthModalOpen]);
+  useEffect(() => { navStackRef.current = navStack; }, [navStack]);
+  useEffect(() => { activeTabRef.current = activeTab; }, [activeTab]);
+
+  // Android Native Gesture & Hardware Back Button Integration
+  useEffect(() => {
+    let removeListener: (() => void) | null = null;
+
+    try {
+      const listenerPromise = CapApp.addListener('backButton', () => {
+        // 1. Dispatch custom event for child modals/views that might intercept back button
+        const hwEvent = new CustomEvent('hardwareBack', { cancelable: true });
+        const dispatched = window.dispatchEvent(hwEvent);
+        if (!dispatched) {
+          // Inner child handled back button
+          return;
+        }
+
+        // 2. Fullscreen Player or Equalizer modal
+        if (isNowPlayingOpenRef.current) {
+          setIsNowPlayingOpen(false);
+          return;
+        }
+        if (isEQOpenRef.current) {
+          setIsEQOpen(false);
+          return;
+        }
+
+        // 3. Auth view / modal
+        if (isAuthModalOpenRef.current) {
+          setIsAuthModalOpen(false);
+          return;
+        }
+        if (isAuthOpenRef.current) {
+          setIsAuthOpen(false);
+          return;
+        }
+
+        // 4. Hierarchical Navigation Stack (Artist -> Album -> Search etc.)
+        if (navStackRef.current.length > 0) {
+          popNav();
+          return;
+        }
+
+        // 5. If on another tab, return to 'home'
+        if (activeTabRef.current !== 'home') {
+          setActiveTab('home');
+          return;
+        }
+
+        // 6. At root 'home' screen: minimize/exit app
+        CapApp.exitApp();
+      });
+
+      listenerPromise.then((handle) => {
+        removeListener = () => handle.remove();
+      });
+    } catch (e) {
+      console.warn('[Capacitor] backButton listener setup error:', e);
     }
-  }, []);
+
+    return () => {
+      if (removeListener) removeListener();
+    };
+  }, [popNav]);
 
   const handleOpenAuth = useCallback((mode: 'login' | 'register' = 'login') => {
     setAuthModalMode(mode);
@@ -109,11 +211,14 @@ export function App() {
   const {
     tracks,
     queue,
+    queueRef,
     currentTrack,
     currentTrackIndex,
+    currentTrackIndexRef,
     setCurrentTrackIndex,
     isShuffle,
     repeatMode,
+    playQueue,
     playInQueue,
     playTrackAtomic,
     addToQueue,
@@ -130,6 +235,9 @@ export function App() {
     const unsub = AuraSyncService.subscribe((data) => {
       setSyncData({ isConnected: data.isConnected, user: data.user });
     });
+    if (ApiClient.isAuthenticated()) {
+      ApiClient.syncAll().catch(() => {});
+    }
     return () => {
       unsub();
     };
@@ -138,32 +246,65 @@ export function App() {
   const consecutiveErrorsRef = useRef(0);
   const skipTimerRef = useRef<number | null>(null);
   const isTransitioningRef = useRef(false);
-  const playTrackAtIndexRef = useRef<(index: number) => Promise<void>>(async () => {});
+  const isFetchingUpNextRef = useRef(false);
+  const playTrackAtIndexRef = useRef<(index: number, queueOverride?: Track[]) => Promise<void>>(async () => {});
   const handleNextRef = useRef<() => void>(() => {});
 
-  const handleNext = useCallback(() => {
-    const nextIdx = getNextIndex();
-    if (nextIdx !== null && nextIdx >= 0 && nextIdx < queue.length) {
-      playTrackAtIndexRef.current(nextIdx);
+  const handleNext = useCallback(async () => {
+    let nextIdx = getNextIndex();
+    let q = queueRef.current;
+
+    // Continuous Autoplay: If end of queue reached or only 1 track in queue,
+    // fetch Up Next / Radio automix from YouTube Music so playback continues indefinitely!
+    if ((nextIdx === null || nextIdx >= q.length || q.length <= 1) && q.length > 0 && !isFetchingUpNextRef.current) {
+      const curIdx = currentTrackIndexRef.current ?? (q.length - 1);
+      const curTrack = q[curIdx] || q[q.length - 1];
+      const curVid = getTrackVideoId(curTrack) || curTrack?.id;
+      if (curVid) {
+        try {
+          isFetchingUpNextRef.current = true;
+          const upNext = await MobileYoutubeService.getUpNextTracks(curVid);
+          if (upNext.length > 0) {
+            addToQueue(upNext);
+            q = queueRef.current;
+            if (curIdx + 1 < q.length) {
+              nextIdx = curIdx + 1;
+            }
+          }
+        } catch (e) {
+          console.warn('[Mobile] UpNext fetch notice:', e);
+        } finally {
+          isFetchingUpNextRef.current = false;
+        }
+      }
     }
-  }, [getNextIndex, queue]);
+
+    if (nextIdx !== null && nextIdx >= 0 && nextIdx < q.length) {
+      // Release event loop to let ending audio element finish teardown in Chromium/Android OS
+      await new Promise((r) => setTimeout(r, 100));
+      await playTrackAtIndexRef.current(nextIdx, q);
+    }
+  }, [getNextIndex, queueRef, addToQueue]);
   handleNextRef.current = handleNext;
 
   const handlePrev = useCallback(() => {
     const prevIdx = getPrevIndex();
-    if (prevIdx !== null && prevIdx >= 0 && prevIdx < queue.length) {
-      playTrackAtIndexRef.current(prevIdx);
+    const q = queueRef.current;
+    if (prevIdx !== null && prevIdx >= 0 && prevIdx < q.length) {
+      playTrackAtIndexRef.current(prevIdx, q);
     }
-  }, [getPrevIndex, queue]);
+  }, [getPrevIndex, queueRef]);
 
   const handlePlaybackFailure = useCallback((errorMsg?: string) => {
     console.warn('[Mobile] Audio playback issue detected:', errorMsg);
-    // Never auto-skip erratically! Cancel any previous skip timers
+    consecutiveErrorsRef.current += 1;
     if (skipTimerRef.current) {
       clearTimeout(skipTimerRef.current);
       skipTimerRef.current = null;
     }
   }, []);
+
+  const hasPrewarmedNextRef = useRef(false);
 
   const {
     audioRefA,
@@ -189,16 +330,32 @@ export function App() {
   } = useMobileAudioEngine({
     currentTrack,
     onTrackEnded: () => handleNextRef.current(),
+    onPlaybackProgress: (cur, dur) => {
+      // At 60% through current song, pre-warm next track stream into memory cache
+      if (dur > 20 && cur / dur >= 0.6 && !hasPrewarmedNextRef.current) {
+        hasPrewarmedNextRef.current = true;
+        const nextIdx = getNextIndex();
+        const q = queueRef.current;
+        if (nextIdx !== null && q[nextIdx]) {
+          const nextTrack = q[nextIdx];
+          const nextVid = getTrackVideoId(nextTrack) || nextTrack.id;
+          if (nextVid) MobileYoutubeService.preWarmTrack(nextVid, nextTrack.title, nextTrack.artist);
+        }
+      }
+    },
     onPlaybackError: (err) => handlePlaybackFailure(err),
     onNext: () => handleNextRef.current(),
     onPrev: () => handlePrev(),
   });
 
   const playTrackAtIndex = useCallback(
-    async (index: number) => {
-      if (index < 0 || index >= queue.length) return;
-      const target = queue[index];
+    async (index: number, queueOverride?: Track[]) => {
+      const activeQ = queueOverride || queueRef.current;
+      if (!activeQ || index < 0 || index >= activeQ.length) return;
+      const target = activeQ[index];
+      if (!target) return;
 
+      hasPrewarmedNextRef.current = false;
       // 1. Instantly silence old song and reset duration/timeline (0ms)
       prepareTrackChange(target);
       setCurrentTrackIndex(index);
@@ -213,90 +370,78 @@ export function App() {
 
         if (localUrl) {
           streamUrl = localUrl;
-        } else if (targetVideoId) {
-          // Direct Dedicated Backend Streaming Proxy (Instant HTTP 206 stream via Innertube ~200ms)
-          streamUrl = ApiClient.getAudioStreamProxyUrl(targetVideoId);
-        } else if (target.sourceType === 'youtube' || /youtube\.com|youtu\.be/.test(target.url)) {
-          streamUrl = await MobileYoutubeService.resolveStreamUrl(target.url);
+        } else {
+          streamUrl = await MobileYoutubeService.resolveStreamUrl(
+            targetVideoId || target.url || target.id,
+            true,
+            target.title,
+            target.artist
+          );
+        }
+
+        // Validate that streamUrl is a playable stream (CDN or proxy) and not an unplayable raw youtube webpage URL
+        if (!streamUrl || streamUrl.startsWith('https://youtube.com/watch') || streamUrl.startsWith('https://www.youtube.com/watch')) {
+          streamUrl = await MobileYoutubeService.resolveStreamUrl(
+            targetVideoId || target.title,
+            true,
+            target.title,
+            target.artist
+          );
         }
 
         if (reqId !== playRequestIdRef.current) return;
+        if (!streamUrl) throw new Error('Sumber audio tidak dapat diputar');
+
         loadSource(streamUrl);
         await play();
         consecutiveErrorsRef.current = 0;
+        MobilePersonalizationService.recordPlay(target);
 
-        // 2. Pre-warm upcoming tracks & preload next track on standby deck for true 0ms gapless switching!
-        if (queue.length > 1) {
-          const nextIdx = (index + 1) % queue.length;
-          const nextNextIdx = (index + 2) % queue.length;
-          const nextTrack = queue[nextIdx];
-          const nextNextTrack = queue[nextNextIdx];
-
-          const upcomingIds: string[] = [];
-          const nextVid = getTrackVideoId(nextTrack);
-          const nextNextVid = getTrackVideoId(nextNextTrack);
-          if (nextVid) upcomingIds.push(nextVid);
-          if (nextNextVid) upcomingIds.push(nextNextVid);
-
-          if (upcomingIds.length > 0) {
-            ApiClient.prewarmStreams(upcomingIds);
-          }
-
+        // 2. Pre-warm next track immediately in background
+        if (activeQ.length > 1) {
+          const nextIdx = (index + 1) % activeQ.length;
+          const nextTrack = activeQ[nextIdx];
+          const nextVid = getTrackVideoId(nextTrack) || nextTrack?.id;
           if (nextVid) {
-            const nextProxyUrl = ApiClient.getAudioStreamProxyUrl(nextVid);
-            preloadStandbySource(nextProxyUrl);
+            MobileYoutubeService.preWarmTrack(nextVid, nextTrack.title, nextTrack.artist);
           }
         }
       } catch (e: any) {
         console.warn('Mobile play error:', e);
+        pause();
         handlePlaybackFailure(e?.message || 'Gagal memutar audio');
       }
     },
-    [queue, prepareTrackChange, loadSource, preloadStandbySource, play, setCurrentTrackIndex, handlePlaybackFailure]
+    [queueRef, prepareTrackChange, loadSource, play, pause, setCurrentTrackIndex, handlePlaybackFailure]
   );
   playTrackAtIndexRef.current = playTrackAtIndex;
 
   const handlePlaySingle = useCallback(
     async (track: Track) => {
-      // 1. Instantly silence old song and reset duration/timeline (0ms)
-      prepareTrackChange(track);
-      playTrackAtomic(track);
-      const reqId = ++playRequestIdRef.current;
+      const newIdx = playTrackAtomic(track);
+      const targetQ = queueRef.current;
+      playTrackAtIndexRef.current(newIdx, targetQ);
 
-      try {
-        let streamUrl = track.url;
-
-        // Check if track is downloaded locally for 0ms offline playback!
-        const localUrl = await MobileDownloadService.getDownloadedAudioUrl(track.id);
-        const videoId = getTrackVideoId(track);
-
-        if (localUrl) {
-          streamUrl = localUrl;
-        } else if (videoId) {
-          // Direct Dedicated Backend Streaming Proxy (Instant HTTP 206 stream via Innertube ~200ms)
-          streamUrl = ApiClient.getAudioStreamProxyUrl(videoId);
-        } else if (track.sourceType === 'youtube' || /youtube\.com|youtu\.be/.test(track.url)) {
-          streamUrl = await MobileYoutubeService.resolveStreamUrl(track.url);
-        }
-
-        if (reqId !== playRequestIdRef.current) return;
-        loadSource(streamUrl);
-        await play();
-        consecutiveErrorsRef.current = 0;
-      } catch (e: any) {
-        console.warn('Play error:', e);
-        handlePlaybackFailure(e?.message || 'Gagal memutar audio');
+      // In the background, pre-fetch Up Next tracks to populate the queue for continuous autoplay
+      const targetVid = getTrackVideoId(track) || track.id;
+      if (targetVid) {
+        MobileYoutubeService.getUpNextTracks(targetVid).then((upNext) => {
+          if (upNext.length > 0 && queueRef.current.length <= 1) {
+            addToQueue(upNext);
+          }
+        }).catch(() => {});
       }
     },
-    [prepareTrackChange, playTrackAtomic, loadSource, play, handlePlaybackFailure]
+    [playTrackAtomic, queueRef, addToQueue]
   );
 
   const handlePlayPlaylist = useCallback(
     (playlistTracks: Track[], startIndex: number = 0) => {
-      playInQueue(playlistTracks, startIndex);
-      playTrackAtIndexRef.current(startIndex);
+      if (!playlistTracks || playlistTracks.length === 0) return;
+      playQueue(playlistTracks, startIndex);
+      playTrackAtIndexRef.current(startIndex, playlistTracks);
     },
-    [playInQueue]
+    [playQueue]
   );
 
   const handleTogglePlay = useCallback(async () => {
@@ -304,13 +449,26 @@ export function App() {
       pause();
       return;
     }
-    const activeEl = activeDeck === 'A' ? audioRefA.current : audioRefB.current;
-    if ((!activeEl || !activeEl.src || activeEl.src === window.location.href || activeEl.src === '') && currentTrack) {
-      await handlePlaySingle(currentTrack);
+    const activeEl = audioRefA.current;
+    if (
+      (!activeEl ||
+        !activeEl.src ||
+        activeEl.src === window.location.href ||
+        activeEl.src === '' ||
+        activeEl.error !== null ||
+        activeEl.readyState === 0 ||
+        (activeEl.currentTime === 0 && activeEl.paused)) &&
+      currentTrack
+    ) {
+      if (currentTrackIndexRef.current !== null && queueRef.current.length > 0) {
+        await playTrackAtIndexRef.current(currentTrackIndexRef.current, queueRef.current);
+      } else {
+        await handlePlaySingle(currentTrack);
+      }
       return;
     }
     await play();
-  }, [isPlaying, pause, play, currentTrack, handlePlaySingle, activeDeck, audioRefA, audioRefB]);
+  }, [isPlaying, pause, play, currentTrack, handlePlaySingle, audioRefA]);
 
   return (
     <div
@@ -319,9 +477,8 @@ export function App() {
         paddingTop: 'var(--sat)',
       }}
     >
-      {/* Hidden Dual-Deck Audio Elements */}
-      <audio ref={audioRefA} preload="auto" crossOrigin="anonymous" />
-      <audio ref={audioRefB} preload="auto" crossOrigin="anonymous" />
+      {/* Hidden Mobile Audio Element */}
+      <audio ref={audioRefA} preload="auto" playsInline />
 
       {/* Main Tab Content */}
       <main className="flex-1 overflow-hidden flex flex-col">
@@ -331,28 +488,45 @@ export function App() {
             onBack={() => setIsAuthOpen(false)}
             onSuccess={handleAuthSuccess}
           />
-        ) : selectedArtist ? (
-          <MobileArtistDetailView
-            artistId={selectedArtist.id}
-            artistName={selectedArtist.name}
-            onBack={() => setSelectedArtist(null)}
-            onPlayTrack={handlePlaySingle}
-            onPlayPlaylist={handlePlayPlaylist}
-            onSelectAlbum={handleSelectAlbum}
-            onSelectArtist={(id, name) => handleSelectArtist(id, name)}
-          />
-        ) : selectedAlbum ? (
-          <MobileAlbumDetailView
-            album={selectedAlbum}
-            onBack={() => setSelectedAlbum(null)}
-            onPlayTrack={handlePlaySingle}
-            onPlayAll={(albumTracks, startIndex) => handlePlayPlaylist(albumTracks, startIndex ?? 0)}
-            onShuffle={(albumTracks) => {
-              const shuffled = [...albumTracks].sort(() => Math.random() - 0.5);
-              handlePlayPlaylist(shuffled, 0);
-            }}
-            onSelectArtist={(name) => handleSelectArtist(undefined, name)}
-          />
+        ) : navStack.length > 0 ? (
+          (() => {
+            const currentScreen = navStack[navStack.length - 1];
+            if (currentScreen.type === 'artist') {
+              return (
+                <MobileArtistDetailView
+                  key={`artist-${currentScreen.id || currentScreen.name}`}
+                  artistId={currentScreen.id}
+                  artistName={currentScreen.name}
+                  onBack={popNav}
+                  onPlayTrack={handlePlaySingle}
+                  onPlayPlaylist={handlePlayPlaylist}
+                  onSelectAlbum={(albId, title, artistId, coverUrl, artistName, year) =>
+                    handleSelectAlbum(albId, title, artistId, coverUrl, artistName, year)
+                  }
+                  onSelectArtist={(id, name) => handleSelectArtist(id, name)}
+                />
+              );
+            }
+            if (currentScreen.type === 'album') {
+              return (
+                <MobileAlbumDetailView
+                  key={`album-${currentScreen.album.id}`}
+                  album={currentScreen.album}
+                  currentTrack={currentTrack}
+                  isPlaying={isPlaying}
+                  onBack={popNav}
+                  onPlayTrack={handlePlaySingle}
+                  onPlayAll={(albumTracks, startIndex) => handlePlayPlaylist(albumTracks, startIndex ?? 0)}
+                  onShuffle={(albumTracks) => {
+                    const shuffled = [...albumTracks].sort(() => Math.random() - 0.5);
+                    handlePlayPlaylist(shuffled, 0);
+                  }}
+                  onSelectArtist={(name, id) => handleSelectArtist(id || currentScreen.album.artistId, name)}
+                />
+              );
+            }
+            return null;
+          })()
         ) : (
           <>
             {activeTab === 'home' && (
@@ -371,6 +545,7 @@ export function App() {
             {activeTab === 'search' && (
               <MobileSearchView
                 onPlayTrack={handlePlaySingle}
+                onPlayPlaylist={handlePlayPlaylist}
                 onAddToQueue={addToQueue}
                 onSelectAlbum={handleSelectAlbum}
                 onSelectArtist={handleSelectArtist}
@@ -380,7 +555,10 @@ export function App() {
             {activeTab === 'library' && (
               <MobileLibraryView
                 tracks={tracks}
+                currentTrack={currentTrack}
+                isPlaying={isPlaying}
                 onPlayTrack={handlePlaySingle}
+                onPlayPlaylist={handlePlayPlaylist}
                 onImportTracks={(newTracks) => {
                   importTracksToLibrary(newTracks);
                   handlePlayPlaylist(newTracks, 0);
@@ -400,6 +578,7 @@ export function App() {
                   user={authUser}
                   onOpenAuth={handleOpenAuth}
                   onLogout={handleLogout}
+                  onUserUpdated={setAuthUser}
                 />
               </div>
             )}
@@ -407,7 +586,7 @@ export function App() {
         )}
       </main>
 
-      {/* Apple Music Floating Mini Player */}
+      {/* Floating Mini Player */}
       <MobileMiniPlayer
         currentTrack={currentTrack}
         isPlaying={isPlaying}
@@ -418,16 +597,16 @@ export function App() {
         onOpenNowPlaying={() => setIsNowPlayingOpen(true)}
       />
 
-      {/* Apple Music 4-Tab Floating Dock */}
+      {/* 4-Tab Floating Dock */}
       <MobileBottomNav
         activeTab={activeTab}
         onTabChange={(tab) => {
-          setSelectedAlbum(null);
+          clearNav();
           setActiveTab(tab);
         }}
       />
 
-      {/* Fullscreen Apple Music Now Playing Modal (Clean 1:1, No Lyrics) */}
+      {/* Fullscreen Now Playing Modal (Clean 1:1, No Lyrics) */}
       <MobileNowPlayingModal
         isOpen={isNowPlayingOpen}
         onClose={() => setIsNowPlayingOpen(false)}
@@ -445,7 +624,13 @@ export function App() {
         onToggleShuffle={toggleShuffle}
         onToggleRepeat={toggleRepeat}
         onOpenEQ={() => setIsEQOpen(true)}
-        onPlayTrack={handlePlaySingle}
+        onPlayTrack={(track, index) => {
+          if (typeof index === 'number') {
+            playTrackAtIndexRef.current(index, queueRef.current);
+          } else {
+            handlePlaySingle(track);
+          }
+        }}
       />
 
       {/* 8-Band Equalizer Modal */}
@@ -459,7 +644,7 @@ export function App() {
         onReset={resetEQ}
       />
 
-      {/* Apple Auth Modal (Login / Register) */}
+      {/* Auth Modal (Login / Register) */}
       <MobileAuthModal
         isOpen={isAuthModalOpen}
         onClose={() => setIsAuthModalOpen(false)}

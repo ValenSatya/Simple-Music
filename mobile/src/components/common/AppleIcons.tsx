@@ -6,7 +6,7 @@ interface IconProps extends React.SVGProps<SVGSVGElement> {
   fill?: string;
 }
 
-// 1. Play Circle Fill (Apple Music Listen Now Tab Icon)
+// 1. Play Circle Fill (Simple Music Listen Now Tab Icon)
 export const SFPlayCircleFill: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <circle cx="12" cy="12" r="10" fill={fill} />
@@ -17,7 +17,7 @@ export const SFPlayCircleFill: React.FC<IconProps> = ({ size = 24, className = '
   </svg>
 );
 
-// 2. Play Circle Outline (Apple Music Listen Now Tab Icon Outline)
+// 2. Play Circle Outline (Simple Music Listen Now Tab Icon Outline)
 export const SFPlayCircle: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <circle cx="12" cy="12" r="9" stroke={fill} strokeWidth="2" />
@@ -28,7 +28,7 @@ export const SFPlayCircle: React.FC<IconProps> = ({ size = 24, className = '', f
   </svg>
 );
 
-// 3. Square Grid 2x2 (Apple Music Browse Tab Icon)
+// 3. Square Grid 2x2 (Simple Music Browse Tab Icon)
 export const SFGrid2x2Fill: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <rect x="3.5" y="3.5" width="7" height="7" rx="2" fill={fill} />
@@ -47,7 +47,7 @@ export const SFGrid2x2: React.FC<IconProps> = ({ size = 24, className = '', fill
   </svg>
 );
 
-// 4. Dot Radio Waves (Apple Music Radio Tab Icon)
+// 4. Dot Radio Waves (Simple Music Radio Tab Icon)
 export const SFRadioFill: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <circle cx="12" cy="12" r="2.5" fill={fill} />
@@ -66,7 +66,7 @@ export const SFRadioFill: React.FC<IconProps> = ({ size = 24, className = '', fi
   </svg>
 );
 
-// 5. Square Stack Fill (Apple Music Library Tab Icon)
+// 5. Square Stack Fill (Simple Music Library Tab Icon)
 export const SFLibraryFill: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <rect x="5.5" y="2.5" width="13" height="13" rx="2.5" fill={fill} fillOpacity="0.4" />
@@ -84,7 +84,7 @@ export const SFLibrary: React.FC<IconProps> = ({ size = 24, className = '', fill
   </svg>
 );
 
-// 6. Magnifying Glass (Apple Music Search Tab Icon)
+// 6. Magnifying Glass (Simple Music Search Tab Icon)
 export const SFSearch: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <circle cx="11" cy="11" r="7" stroke={fill} strokeWidth="2.4" />
@@ -92,7 +92,7 @@ export const SFSearch: React.FC<IconProps> = ({ size = 24, className = '', fill 
   </svg>
 );
 
-// 7. Play Fill (Apple Music Solid Play Triangle with Rounded Vertices)
+// 7. Play Fill (Simple Music Solid Play Triangle with Rounded Vertices)
 export const SFPlayFill: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <path
@@ -102,7 +102,7 @@ export const SFPlayFill: React.FC<IconProps> = ({ size = 24, className = '', fil
   </svg>
 );
 
-// 8. Pause Fill (Apple Music Solid Dual Capsule Pillars)
+// 8. Pause Fill (Simple Music Solid Dual Capsule Pillars)
 export const SFPauseFill: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <rect x="6.5" y="4.5" width="4" height="15" rx="2" fill={fill} />
@@ -110,7 +110,7 @@ export const SFPauseFill: React.FC<IconProps> = ({ size = 24, className = '', fi
   </svg>
 );
 
-// 9. Forward Fill (Apple Music Skip Next Double Chevrons with Bar)
+// 9. Forward Fill (Simple Music Skip Next Double Chevrons with Bar)
 export const SFForwardFill: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <path
@@ -124,7 +124,7 @@ export const SFForwardFill: React.FC<IconProps> = ({ size = 24, className = '', 
   </svg>
 );
 
-// 10. Backward Fill (Apple Music Skip Previous Double Chevrons with Bar)
+// 10. Backward Fill (Simple Music Skip Previous Double Chevrons with Bar)
 export const SFBackwardFill: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <path
@@ -138,7 +138,7 @@ export const SFBackwardFill: React.FC<IconProps> = ({ size = 24, className = '',
   </svg>
 );
 
-// 11. Quote Bubble Fill (Apple Music Interactive Lyrics Icon)
+// 11. Quote Bubble Fill (Simple Music Interactive Lyrics Icon)
 export const SFQuoteBubbleFill: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <path
@@ -152,7 +152,7 @@ export const SFQuoteBubbleFill: React.FC<IconProps> = ({ size = 24, className = 
   </svg>
 );
 
-// 12. AirPlay Audio (Apple Music Official Output Switcher)
+// 12. AirPlay Audio (Simple Music Official Output Switcher)
 export const SFAirplayAudio: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <path
@@ -224,7 +224,7 @@ export const SFListBullet: React.FC<IconProps> = ({ size = 24, className = '', f
   </svg>
 );
 
-// 15. Chevrons (Apple iOS Navigation)
+// 15. Chevrons (Aura Navigation)
 export const SFChevronDown: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <path d="M6 9L12 15L18 9" stroke={fill} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
@@ -249,7 +249,7 @@ export const SFChevronUp: React.FC<IconProps> = ({ size = 24, className = '', fi
   </svg>
 );
 
-// 16. Ellipsis (Apple 3-Dots More Action)
+// 16. Ellipsis (Aura 3-Dots More Action)
 export const SFEllipsis: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <circle cx="5" cy="12" r="2" fill={fill} />
@@ -267,7 +267,7 @@ export const SFEllipsisCircle: React.FC<IconProps> = ({ size = 24, className = '
   </svg>
 );
 
-// 17. Heart (Apple Music Love Track)
+// 17. Heart (Simple Music Love Track)
 export const SFHeart: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <path
@@ -279,7 +279,7 @@ export const SFHeart: React.FC<IconProps> = ({ size = 24, className = '', fill =
   </svg>
 );
 
-export const SFHeartFill: React.FC<IconProps> = ({ size = 24, className = '', fill = '#FA2D48', ...props }) => (
+export const SFHeartFill: React.FC<IconProps> = ({ size = 24, className = '', fill = '#FFFFFF', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <path
       d="M12 21.35L10.55 20.03C5.4 15.36 2 12.28 2 8.5C2 5.42 4.42 3 7.5 3C9.24 3 10.91 3.81 12 5.09C13.09 3.81 14.76 3 16.5 3C19.58 3 22 5.42 22 8.5C22 12.28 18.6 15.36 13.45 20.04L12 21.35Z"
@@ -437,7 +437,7 @@ export const SFPlus: React.FC<IconProps> = ({ size = 24, className = '', fill = 
   </svg>
 );
 
-// 29. House / Home (Apple Music Home Tab)
+// 29. House / Home (Simple Music Home Tab)
 export const SFHouseFill: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <path
@@ -474,15 +474,15 @@ export const SFCompass: React.FC<IconProps> = ({ size = 24, className = '', fill
   </svg>
 );
 
-// 31. Dolby Atmos / Lossless Badge
+// 31. Dolby Atmos / Hi-Res Badge
 export const DolbyAtmosBadge: React.FC<{ className?: string }> = ({ className = '' }) => (
   <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 border border-white/10 text-[9px] font-bold tracking-wider uppercase text-white/70 select-none ${className}`}>
-    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+    <span className="w-1.5 h-1.5 rounded-full bg-white" />
     <span>Dolby Atmos</span>
   </div>
 );
 
-// 32. Star (Apple Music Favorite)
+// 32. Star (Simple Music Favorite)
 export const SFStar: React.FC<IconProps> = ({ size = 24, className = '', fill = 'currentColor', ...props }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} {...props}>
     <path
@@ -507,10 +507,10 @@ export const SFStarFill: React.FC<IconProps> = ({ size = 24, className = '', fil
   </svg>
 );
 
-// Apple Logo (Official Apple Music Brand Icon)
-export const SFAppleLogo: React.FC<IconProps> = ({ size = 16, className = '', fill = 'currentColor', ...props }) => (
-  <svg width={size} height={size} viewBox="0 0 170 170" fill={fill} className={className} {...props}>
-    <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.16-1.9-14.42-6.08-3.7-3.08-7.61-7.8-11.73-14.14-5.3-8.08-9.49-17.26-12.57-27.53-3.08-10.27-4.63-20.09-4.63-29.47 0-14.86 3.82-26.25 11.45-34.17 7.64-7.92 16.79-11.96 27.46-12.12 4.12 0 9.07 1.09 14.85 3.27 5.78 2.18 9.38 3.33 10.81 3.45 2.05-.12 5.92-1.38 11.61-3.77 5.69-2.39 10.36-3.41 14.02-3.07 10.27.65 18.66 4.38 25.17 11.2-8.32 5.12-12.39 12.33-12.21 21.63.18 7.39 2.95 13.68 8.32 18.88 5.37 5.19 11.89 8.21 19.57 9.05-1.9 5.88-4.27 12.01-7.1 18.39zM119.22 33.02c0-5.74 1.94-11.22 5.82-16.44 3.87-5.22 8.78-9.08 14.73-11.58-.2 1.43-.37 2.81-.51 4.14-.35 4.67-1.95 9.35-4.8 14.04-2.85 4.69-6.66 8.35-11.43 10.98-1.91.95-3.85 1.54-5.81 1.77.67-.97 1.34-1.94 2-2.91z" />
+// Aura Brand Logo
+export const SFAuraLogo: React.FC<IconProps> = ({ size = 16, className = '', fill = 'currentColor', ...props }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill={fill} className={className} {...props}>
+    <path d="M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z" />
   </svg>
 );
 

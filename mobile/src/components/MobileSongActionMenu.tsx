@@ -64,14 +64,24 @@ export const MobileSongActionMenu: React.FC<MobileSongActionMenuProps> = ({
 
         {/* Track Header Card */}
         <div className="flex items-center gap-3.5 pb-3 border-b border-white/[0.08]">
-          <div className="w-13 h-13 rounded-xl overflow-hidden bg-neutral-900 border border-white/10 flex-shrink-0">
-            {track.thumbnailUrl ? (
-              <img src={track.thumbnailUrl} alt="" className="w-full h-full object-cover" />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center">
-                <SFMusicNote size={20} fill="#8E8E93" />
-              </div>
-            )}
+          <div className="w-13 h-13 rounded-xl overflow-hidden bg-neutral-900 border border-white/10 flex-shrink-0 flex items-center justify-center">
+            <img
+              src={track.thumbnailUrl || (track.id ? `https://i.ytimg.com/vi/${track.id}/mqdefault.jpg` : '')}
+              alt=""
+              className="w-full h-full object-cover"
+              onError={(e) => {
+                const t = e.currentTarget;
+                const vid = track.id || track.url?.match(/(?:v=|\/)([a-zA-Z0-9_-]{11})/)?.[1];
+                if (vid && !t.src.includes(vid)) {
+                  t.src = `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`;
+                } else {
+                  t.style.display = 'none';
+                  if (t.parentElement) {
+                    t.parentElement.innerHTML = '<div class=\"w-full h-full flex items-center justify-center text-neutral-500\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M9 18V5l12-2v13\"></path><circle cx=\"6\" cy=\"18\" r=\"3\"></circle><circle cx=\"18\" cy=\"16\" r=\"3\"></circle></svg></div>';
+                  }
+                }
+              }}
+            />
           </div>
           <div className="min-w-0 flex-1">
             <h3 className="text-[16px] font-bold text-white truncate tracking-tight">{track.title}</h3>

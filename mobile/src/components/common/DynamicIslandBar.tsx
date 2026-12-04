@@ -49,26 +49,26 @@ export const DynamicIslandBar: React.FC<DynamicIslandBarProps> = ({
         <div className="flex items-center gap-2 min-w-0">
           {isPlaying ? (
             <div className="flex items-end gap-[2px] h-[14px]">
-              <span className="w-[2.5px] bg-[#FA2D48] rounded-full animate-[pulse_0.6s_ease-in-out_infinite] h-3" />
-              <span className="w-[2.5px] bg-[#FA2D48] rounded-full animate-[pulse_0.9s_ease-in-out_infinite] h-full" />
-              <span className="w-[2.5px] bg-[#FA2D48] rounded-full animate-[pulse_0.4s_ease-in-out_infinite] h-2" />
+              <span className="w-[2.5px] bg-white rounded-full animate-[pulse_0.6s_ease-in-out_infinite] h-3" />
+              <span className="w-[2.5px] bg-white rounded-full animate-[pulse_0.9s_ease-in-out_infinite] h-full" />
+              <span className="w-[2.5px] bg-white rounded-full animate-[pulse_0.4s_ease-in-out_infinite] h-2" />
             </div>
           ) : (
             <div
               className={`w-2 h-2 rounded-full ${
-                isSynced ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]' : 'bg-[#FA2D48]'
+                isSynced ? 'bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)]' : 'bg-white/60'
               }`}
             />
           )}
 
           <span className="text-[11px] font-semibold text-white/90 truncate tracking-tight">
             {isExpanded
-              ? currentTrack?.title || 'AuraAudio'
+              ? currentTrack?.title || 'Simple Music'
               : isSynced
               ? `Sync: ${syncUser}`
               : currentTrack
               ? currentTrack.title
-              : 'AuraAudio'}
+              : 'Simple Music'}
           </span>
         </div>
 

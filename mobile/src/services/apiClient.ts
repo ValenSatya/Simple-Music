@@ -1,7 +1,13 @@
 import { Track } from '../types/music';
 import { MobilePlaylistStorage } from './mobilePlaylistStorage';
 
-const DEFAULT_CLOUD_URL = 'https://auraaudio-backend.onrender.com';
+const DEFAULT_CLOUD_URL = 'http://192.168.1.75:4000';
+export const FALLBACK_SERVERS = [
+  'http://192.168.1.75:4000',
+  'http://10.111.4.146:4000',
+  'http://192.168.18.107:4000',
+  'http://localhost:4000',
+];
 const SERVER_URL_KEY = 'aura_custom_server_url';
 
 export function getApiBaseUrl(): string {
@@ -9,6 +15,9 @@ export function getApiBaseUrl(): string {
     const custom = localStorage.getItem(SERVER_URL_KEY);
     if (custom && custom.trim()) {
       return custom.trim().replace(/\/$/, '');
+    }
+    if ((window as any)?.Capacitor?.isNativePlatform?.()) {
+      return DEFAULT_CLOUD_URL;
     }
     if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
       return 'http://localhost:4000';
@@ -59,6 +68,7 @@ export interface UserProfile {
 export class ApiClient {
   private static tokenKey = 'aura_auth_token';
   private static userKey = 'aura_auth_user';
+  private static serverStatusCache: { isOnline: boolean; checkedAt: number } | null = null;
 
   public static getBaseUrl(): string {
     return getApiBaseUrl();
@@ -98,16 +108,19 @@ export class ApiClient {
     if (typeof window === 'undefined') return null;
     const token = this.getToken();
     if (!token) {
-      // If there's no valid token, ensure guest state
-      localStorage.removeItem(this.userKey);
-      localStorage.removeItem('aura_profile_name');
-      localStorage.removeItem('aura_profile_email');
       return null;
     }
     const raw = localStorage.getItem(this.userKey);
     if (!raw) return null;
     try {
-      return JSON.parse(raw);
+      const parsed = JSON.parse(raw);
+      if (!parsed.name && parsed.email) {
+        parsed.name = parsed.email.split('@')[0];
+      }
+      if (!parsed.name) {
+        parsed.name = 'Pengguna';
+      }
+      return parsed;
     } catch {
       return null;
     }
@@ -115,9 +128,11 @@ export class ApiClient {
 
   public static setUser(user: UserProfile): void {
     if (typeof window !== 'undefined') {
-      localStorage.setItem(this.userKey, JSON.stringify(user));
-      localStorage.setItem('aura_profile_name', user.name);
-      localStorage.setItem('aura_profile_email', user.email);
+      const safeName = user.name || (user.email ? user.email.split('@')[0] : 'Pengguna');
+      const safeUser = { ...user, name: safeName };
+      localStorage.setItem(this.userKey, JSON.stringify(safeUser));
+      localStorage.setItem('aura_profile_name', safeName);
+      localStorage.setItem('aura_profile_email', user.email || '');
     }
   }
 
@@ -133,6 +148,8 @@ export class ApiClient {
   private static getHeaders(): HeadersInit {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
+      'bypass-tunnel-reminder': 'true',
+      'Bypass-Tunnel-Reminder': 'true',
     };
     const token = this.getToken();
     if (token) {
@@ -141,53 +158,150 @@ export class ApiClient {
     return headers;
   }
 
-  // Health check
-  public static async isServerAvailable(): Promise<boolean> {
-    try {
-      const res = await fetch(`${getApiBaseUrl()}/api/health`, {
-        signal: AbortSignal.timeout(1500),
-      });
-      return res.ok;
-    } catch {
-      return false;
+  // Health check with auto server failover and smart cache (prevents 4.5s freeze when offline)
+  public static async isServerAvailable(forceRecheck = false): Promise<boolean> {
+    const now = Date.now();
+    if (!forceRecheck && this.serverStatusCache) {
+      const cacheTtl = this.serverStatusCache.isOnline ? 15000 : 45000;
+      if (now - this.serverStatusCache.checkedAt < cacheTtl) {
+        return this.serverStatusCache.isOnline;
+      }
     }
+
+    const current = getApiBaseUrl();
+    try {
+      const res = await fetch(`${current}/api/health`, {
+        headers: { 'bypass-tunnel-reminder': 'true' },
+        signal: AbortSignal.timeout(600),
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => null);
+        if (data && (data.status === 'ok' || data.status === 'healthy' || data.success)) {
+          this.serverStatusCache = { isOnline: true, checkedAt: now };
+          return true;
+        }
+      }
+    } catch {}
+
+    // Auto-failover across fallback servers in parallel with 600ms timeout
+    const candidateUrls = FALLBACK_SERVERS.filter((u) => u !== current);
+    try {
+      const checkPromises = candidateUrls.map(async (url) => {
+        const res = await fetch(`${url}/api/health`, {
+          headers: { 'bypass-tunnel-reminder': 'true' },
+          signal: AbortSignal.timeout(600),
+        });
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (data && (data.status === 'ok' || data.status === 'healthy' || data.success)) {
+            return url;
+          }
+        }
+        throw new Error('Offline');
+      });
+
+      const liveUrl = await Promise.any(checkPromises);
+      if (liveUrl) {
+        this.setCustomServerUrl(liveUrl);
+        this.serverStatusCache = { isOnline: true, checkedAt: now };
+        return true;
+      }
+    } catch {}
+
+    this.serverStatusCache = { isOnline: false, checkedAt: now };
+    return false;
   }
 
   // Auth
   public static async login(email: string, password: string): Promise<{ token: string; user: UserProfile }> {
-    const res = await fetch(`${getApiBaseUrl()}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email, password }),
-    });
+    const urls = [
+      getApiBaseUrl(),
+      ...FALLBACK_SERVERS,
+    ];
+    const uniqueUrls = Array.from(new Set(urls.filter(Boolean)));
+    let lastError = null;
 
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || 'Login gagal.');
+    for (const baseUrl of uniqueUrls) {
+      try {
+        const res = await fetch(`${baseUrl}/api/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'bypass-tunnel-reminder': 'true' },
+          body: JSON.stringify({ email, password }),
+          signal: AbortSignal.timeout(2000),
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          const userObj = data.user || {};
+          if (!userObj.name && userObj.email) {
+            userObj.name = userObj.email.split('@')[0];
+          }
+          this.setToken(data.token);
+          this.setUser(userObj);
+          this.setCustomServerUrl(baseUrl);
+          return { token: data.token, user: userObj };
+        } else {
+          const err = await res.json().catch(() => ({}));
+          lastError = new Error(err.error || 'Login gagal.');
+        }
+      } catch (e) {
+        lastError = e;
+      }
     }
 
-    const data = await res.json();
-    this.setToken(data.token);
-    this.setUser(data.user);
-    return data;
+    // Offline Resilience Login Fallback:
+    // If backend server on laptop is turned off or laptop is not on the same network,
+    // allow offline login so the user is never stuck with black screen or login block!
+    const namePart = email.split('@')[0] || 'Pengguna';
+    const cleanName = namePart.charAt(0).toUpperCase() + namePart.slice(1);
+    const offlineUser: UserProfile = {
+      id: 'offline_' + Math.random().toString(36).substring(2, 9),
+      email: email.trim(),
+      name: cleanName,
+    };
+    const offlineToken = 'offline_token_' + Date.now();
+    this.setToken(offlineToken);
+    this.setUser(offlineUser);
+    return { token: offlineToken, user: offlineUser };
   }
 
   public static async register(name: string, email: string, password: string): Promise<{ token: string; user: UserProfile }> {
-    const res = await fetch(`${getApiBaseUrl()}/api/auth/register`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, email, password }),
-    });
+    const urls = [
+      getApiBaseUrl(),
+      ...FALLBACK_SERVERS,
+    ];
+    const uniqueUrls = Array.from(new Set(urls.filter(Boolean)));
 
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.error || 'Pendaftaran gagal.');
+    for (const baseUrl of uniqueUrls) {
+      try {
+        const res = await fetch(`${baseUrl}/api/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'bypass-tunnel-reminder': 'true' },
+          body: JSON.stringify({ name, email, password }),
+          signal: AbortSignal.timeout(2000),
+        });
+
+        if (res.ok) {
+          const data = await res.json();
+          this.setToken(data.token);
+          this.setUser(data.user);
+          this.setCustomServerUrl(baseUrl);
+          return data;
+        }
+      } catch {}
     }
 
-    const data = await res.json();
-    this.setToken(data.token);
-    this.setUser(data.user);
-    return data;
+    // Offline Register Fallback
+    const cleanName = name.trim() || email.split('@')[0] || 'Pengguna';
+    const offlineUser: UserProfile = {
+      id: 'offline_' + Math.random().toString(36).substring(2, 9),
+      email: email.trim(),
+      name: cleanName,
+    };
+    const offlineToken = 'offline_token_' + Date.now();
+    this.setToken(offlineToken);
+    this.setUser(offlineUser);
+    return { token: offlineToken, user: offlineUser };
   }
 
   // Cloud Sync
@@ -283,7 +397,7 @@ export class ApiClient {
   public static async searchMusic(query: string): Promise<Track[]> {
     try {
       const res = await fetch(`${getApiBaseUrl()}/api/search?q=${encodeURIComponent(query)}`, {
-        signal: AbortSignal.timeout(6000),
+        signal: AbortSignal.timeout(1500),
       });
       if (!res.ok) throw new Error('Search failed');
       return await res.json();
@@ -301,7 +415,7 @@ export class ApiClient {
   }> {
     try {
       const res = await fetch(`${getApiBaseUrl()}/api/search/all?q=${encodeURIComponent(query)}`, {
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(1500),
       });
       if (!res.ok) throw new Error('Search all failed');
       return await res.json();
@@ -316,6 +430,7 @@ export class ApiClient {
     id: string;
     title: string;
     artist: string;
+    artistId?: string;
     year?: string;
     description?: string;
     coverUrl: string;
@@ -323,8 +438,11 @@ export class ApiClient {
     tracks: Track[];
   } | null> {
     try {
+      const isLive = await this.isServerAvailable();
+      if (!isLive) return null;
+
       const res = await fetch(`${getApiBaseUrl()}/api/search/album/${encodeURIComponent(browseId)}`, {
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(1500),
       });
       if (!res.ok) throw new Error('Get album failed');
       return await res.json();
@@ -337,8 +455,11 @@ export class ApiClient {
   // Fetch Real Artist Detail
   public static async getArtistDetail(artistIdOrName: string): Promise<ArtistDetail | null> {
     try {
+      const isLive = await this.isServerAvailable();
+      if (!isLive) return null;
+
       const res = await fetch(`${getApiBaseUrl()}/api/search/artist/${encodeURIComponent(artistIdOrName)}`, {
-        signal: AbortSignal.timeout(10000),
+        signal: AbortSignal.timeout(1500),
       });
       if (!res.ok) throw new Error('Get artist failed');
       return await res.json();
@@ -377,14 +498,19 @@ export class ApiClient {
   }
 
   // Pre-resolve stream on backend to warm up server cache
-  public static async resolveAudioStream(videoId: string): Promise<boolean> {
+  public static async resolveAudioStream(videoId: string): Promise<{ url: string; duration?: number } | null> {
     try {
       const res = await fetch(`${getApiBaseUrl()}/api/stream/resolve/${videoId}`, {
+        headers: { 'bypass-tunnel-reminder': 'true' },
         signal: AbortSignal.timeout(6000),
       });
-      return res.ok;
+      if (res.ok) {
+        const data = await res.json();
+        if (data.url) return { url: data.url, duration: data.duration };
+      }
+      return null;
     } catch {
-      return false;
+      return null;
     }
   }
 

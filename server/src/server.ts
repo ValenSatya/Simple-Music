@@ -180,6 +180,32 @@ app.listen(Number(PORT), '0.0.0.0', () => {
   // Warm up YouTube in-memory streaming clients in background
   YouTubeService.getStreamClient().catch(() => {});
   YouTubeService.getSearchClient().catch(() => {});
+
+  // Maintain Public HTTPS Tunnel for Mobile & Remote Sync
+  try {
+    const lt = require('localtunnel');
+    const startTunnel = () => {
+      lt({ port: Number(PORT), subdomain: 'aura-shko-cihuy' })
+        .then((tunnel: any) => {
+          console.log(`[AuraAudio Cloud Tunnel] Live at: ${tunnel.url}`);
+          tunnel.on('close', () => {
+            console.log('[AuraAudio Cloud Tunnel] Disconnected. Reconnecting in 5s...');
+            setTimeout(startTunnel, 5000);
+          });
+          tunnel.on('error', (err: any) => {
+            console.warn('[AuraAudio Cloud Tunnel] Notice:', err?.message || err);
+            tunnel.close();
+          });
+        })
+        .catch((e: any) => {
+          console.warn('[AuraAudio Cloud Tunnel] Launch notice:', e?.message || e);
+          setTimeout(startTunnel, 5000);
+        });
+    };
+    startTunnel();
+  } catch (err) {
+    console.warn('[AuraAudio Cloud Tunnel] localtunnel not loaded:', err);
+  }
 });
 
 export default app;

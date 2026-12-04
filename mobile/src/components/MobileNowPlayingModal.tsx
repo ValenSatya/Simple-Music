@@ -19,20 +19,15 @@ import {
   SFCheckmark,
   SFArrowDownCircle,
   SFPlus,
+  SFQuoteBubbleFill,
 } from './common/AppleIcons';
 import { AuraSyncService } from '../services/auraSyncService';
 import { MobileDownloadService } from '../services/mobileDownloadService';
 import { MobileSongInfoModal } from './MobileSongInfoModal';
 import { MobileAddToPlaylistModal } from './MobileAddToPlaylistModal';
+import { MobileLyricsView } from './MobileLyricsView';
 import { upgradeThumbnailUrl, FALLBACK_COVER } from '../utils/imageUtils';
-import {
-  animate,
-  AppleSprings,
-  animateSheetEntrance,
-  animateSheetExit,
-  animatePress,
-  animateCoverPop,
-} from '../utils/animations';
+import { extractDominantColor, ExtractedColors, toRgba } from '../utils/colorExtractor';
 
 interface MobileNowPlayingModalProps {
   isOpen: boolean;
@@ -51,7 +46,7 @@ interface MobileNowPlayingModalProps {
   onToggleShuffle: () => void;
   onToggleRepeat: () => void;
   onOpenEQ: () => void;
-  onPlayTrack?: (track: Track) => void;
+  onPlayTrack?: (track: Track, index?: number) => void;
 }
 
 function formatTime(seconds: number): string {
@@ -88,6 +83,7 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
   const [isScrubbing, setIsScrubbing] = useState(false);
   const [scrubValue, setScrubValue] = useState(0);
   const [showQueue, setShowQueue] = useState(false);
+  const [showLyrics, setShowLyrics] = useState(false);
   const [showOptionsMenu, setShowOptionsMenu] = useState(false);
   const [showAirplayModal, setShowAirplayModal] = useState(false);
   const [isSongInfoOpen, setIsSongInfoOpen] = useState(false);
@@ -99,38 +95,18 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
     isConnected: false,
     user: null,
   });
+  const [colors, setColors] = useState<ExtractedColors | null>(null);
 
-  const modalRef = useRef<HTMLDivElement>(null);
-  const artRef = useRef<HTMLDivElement>(null);
-  const playBtnRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    if (isOpen && modalRef.current) {
-      animateSheetEntrance(modalRef.current);
-    }
-  }, [isOpen]);
-
-  useEffect(() => {
-    if (artRef.current) {
-      animate(artRef.current, {
-        scale: isPlaying ? 1 : 0.88,
-        ease: AppleSprings.gentle,
-      });
-    }
-  }, [isPlaying]);
-
-  useEffect(() => {
-    if (artRef.current) {
-      animateCoverPop(artRef.current);
-    }
-  }, [currentTrack?.id]);
+  const [isClosing, setIsClosing] = useState(false);
+  const isScrubbingRef = useRef(false);
 
   const handleDismiss = () => {
-    if (modalRef.current) {
-      animateSheetExit(modalRef.current, onClose);
-    } else {
+    triggerHaptic(6);
+    setIsClosing(true);
+    setTimeout(() => {
+      setIsClosing(false);
       onClose();
-    }
+    }, 240);
   };
 
   useEffect(() => {
@@ -154,6 +130,34 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
   }, [currentTrack?.id]);
 
   useEffect(() => {
+    if (!currentTrack) {
+      setColors(null);
+      return;
+    }
+
+    const coverArt = upgradeThumbnailUrl(
+      currentTrack.thumbnailUrl || (currentTrack as any).coverUrl,
+      currentTrack.id
+    );
+
+    if (!coverArt) {
+      setColors(null);
+      return;
+    }
+
+    let isMounted = true;
+    extractDominantColor(coverArt).then((extracted) => {
+      if (isMounted) {
+        setColors(extracted);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [currentTrack?.id, currentTrack?.thumbnailUrl, (currentTrack as any)?.coverUrl]);
+
+  useEffect(() => {
     const unsub = MobileDownloadService.subscribe(() => {
       if (currentTrack) {
         MobileDownloadService.isDownloaded(currentTrack.id).then(setIsDownloaded);
@@ -164,6 +168,48 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
       unsub();
     };
   }, [currentTrack?.id]);
+
+  const triggerHaptic = (ms: number = 8) => {
+    try {
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        navigator.vibrate(ms);
+      }
+    } catch {}
+  };
+
+  const handleSeekInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    isScrubbingRef.current = true;
+    setIsScrubbing(true);
+    setScrubValue(parseFloat(e.target.value));
+  };
+
+  const handlePointerDown = () => {
+    isScrubbingRef.current = true;
+    setIsScrubbing(true);
+    setScrubValue(currentTime);
+  };
+
+  const handlePointerUp = () => {
+    if (!isScrubbingRef.current) return;
+    isScrubbingRef.current = false;
+    setIsScrubbing(false);
+    onSeek(scrubValue);
+    triggerHaptic(6);
+  };
+
+  const handleDownloadToggle = async () => {
+    triggerHaptic(12);
+    if (!currentTrack) return;
+    if (isDownloaded) {
+      await MobileDownloadService.removeDownload(currentTrack.id);
+      setIsDownloaded(false);
+    } else {
+      setIsDownloading(true);
+      await MobileDownloadService.downloadTrack(currentTrack);
+      setIsDownloaded(true);
+      setIsDownloading(false);
+    }
+  };
 
   if (!isOpen || !currentTrack) return null;
 
@@ -176,52 +222,32 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
     ? Math.min(100, Math.max(0, (displayTime / effectiveDuration) * 100))
     : 0;
 
-  const triggerHaptic = (ms: number = 8) => {
-    try {
-      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
-        navigator.vibrate(ms);
-      }
-    } catch {}
-  };
-
-  const handleSeekInput = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setIsScrubbing(true);
-    setScrubValue(parseFloat(e.target.value));
-  };
-
-  const handlePointerDown = () => {
-    setIsScrubbing(true);
-    setScrubValue(currentTime);
-  };
-
-  const handlePointerUp = () => {
-    setIsScrubbing(false);
-    onSeek(scrubValue);
-    triggerHaptic(6);
-  };
-
-  const handleDownloadToggle = async () => {
-    triggerHaptic(12);
-    if (isDownloaded) {
-      await MobileDownloadService.removeDownload(currentTrack.id);
-      setIsDownloaded(false);
-    } else {
-      setIsDownloading(true);
-      await MobileDownloadService.downloadTrack(currentTrack);
-      setIsDownloaded(true);
-      setIsDownloading(false);
-    }
-  };
-
   return (
     <div
-      ref={modalRef}
-      className="fixed inset-0 z-50 max-w-[430px] mx-auto sm:border-x sm:border-white/10 flex flex-col justify-between overflow-hidden select-none bg-black text-white will-change-transform"
+      className={`fixed inset-0 z-50 max-w-[430px] mx-auto bg-black sm:border-x sm:border-white/10 flex flex-col justify-between overflow-hidden select-none text-white transition-all duration-250 ease-out will-change-transform ${
+        isClosing
+          ? 'translate-y-full opacity-0 pointer-events-none'
+          : 'translate-y-0 opacity-100 animate-in slide-in-from-bottom duration-300'
+      }`}
       style={{
         paddingTop: 'calc(var(--sat) + 8px)',
         paddingBottom: 'calc(var(--sab) + 14px)',
+        backgroundColor: '#000000',
       }}
     >
+      {/* 0. Solid Pure OLED Black Base Layer to Prevent Any Background Bleed-Through */}
+      <div className="absolute inset-0 bg-[#000000] pointer-events-none -z-20" />
+
+      {/* 0.1 Dynamic Album Art Glow Layer (Fading into OLED Black) */}
+      <div
+        className="absolute inset-0 pointer-events-none -z-10"
+        style={{
+          background: colors
+            ? `radial-gradient(circle at 50% 18%, ${toRgba(colors.primary, 0.45)} 0%, ${toRgba(colors.secondary, 0.25)} 42%, #000000 85%)`
+            : '#000000',
+        }}
+      />
+
       {/* 1. Immersive Artwork Background (Matching Figma 642x600 Cover Art with linear gradient fade) */}
       <div className="absolute top-0 left-0 right-0 h-[58%] overflow-hidden pointer-events-none z-0">
         {coverArtUrl ? (
@@ -234,7 +260,14 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
             }}
           />
         ) : null}
-        <div className="absolute inset-0 bg-gradient-to-b from-black/50 via-transparent to-black" />
+        <div
+          className="absolute inset-0"
+          style={{
+            background: colors
+              ? `linear-gradient(to bottom, ${toRgba(colors.secondary, 0.3)} 0%, transparent 40%, #000000 100%)`
+              : 'linear-gradient(to bottom, rgba(0,0,0,0.5) 0%, transparent 40%, #000000 100%)',
+          }}
+        />
       </div>
 
       {/* Top Header & Drag Handle (Higher Z-Index Stacking Context) */}
@@ -262,10 +295,10 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
 
           <div className="text-center px-4 max-w-[210px]">
             <span className="text-[10px] uppercase font-bold tracking-widest text-white/45 block truncate">
-              {currentTrack.album || 'Apple Music'}
+              {currentTrack.album || 'Simple Music'}
             </span>
             <p className="text-[12px] font-semibold text-white/90 truncate mt-0.5">
-              {showQueue ? 'Playing Next' : 'Now Playing'}
+              {showQueue ? 'Playing Next' : showLyrics ? 'Lyrics' : 'Now Playing'}
             </p>
           </div>
 
@@ -281,7 +314,7 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
               <SFEllipsis size={20} fill="currentColor" />
             </button>
 
-            {/* Apple Options Dropdown Sheet with High Elevation and True Z-Index */}
+            {/* Options Dropdown Sheet with High Elevation and True Z-Index */}
             {showOptionsMenu && (
               <>
                 {/* Backdrop dismiss overlay */}
@@ -357,19 +390,100 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
         </div>
       </div>
 
-      {/* Main Center Area: Large Artwork OR Queue List */}
-      <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-7 min-h-0 py-2">
-        {!showQueue ? (
+      {/* Main Center Area: Large Artwork OR Synced Lyrics OR Queue List */}
+      <div className="relative z-10 flex-1 flex flex-col items-center justify-center px-6 min-h-0 py-2 w-full overflow-hidden">
+        {showQueue ? (
+          /* Queue Drawer (Matching Figma mobile - player queue 3226:4431) */
+          <div className="w-full max-w-[360px] h-full flex flex-col liquid-glass rounded-[24px] p-4 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <div>
+                <h3 className="text-sm font-bold text-white">Playing Next</h3>
+                <p className="text-[11px] text-white/50">{queue.length} Tracks in queue</p>
+              </div>
+              <button
+                onClick={() => setShowQueue(false)}
+                className="text-xs font-semibold text-white px-3 py-1 rounded-full bg-white/10 active:bg-white/20"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto divide-y divide-white/[0.06] pt-2 space-y-1">
+              {queue.map((track, idx) => (
+                <div
+                  key={`${track.id}-${idx}`}
+                  onClick={() => onPlayTrack && onPlayTrack(track, idx)}
+                  className={`flex items-center justify-between py-2.5 px-2 rounded-xl cursor-pointer active:bg-white/10 transition-colors ${
+                    track.id === currentTrack.id ? 'bg-white/[0.08]' : ''
+                  }`}
+                >
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <div className="w-9 h-9 rounded-[6px] overflow-hidden bg-neutral-800 flex-shrink-0 flex items-center justify-center">
+                      <img
+                        src={track.thumbnailUrl || (track.id ? `https://i.ytimg.com/vi/${track.id}/mqdefault.jpg` : '')}
+                        alt=""
+                        className="w-full h-full object-cover"
+                        onError={(e) => {
+                          const t = e.currentTarget;
+                          const vid = track.id || track.url?.match(/(?:v=|\/)([a-zA-Z0-9_-]{11})/)?.[1];
+                          if (vid && !t.src.includes(vid)) {
+                            t.src = `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`;
+                          } else {
+                            t.style.display = 'none';
+                            if (t.parentElement) {
+                              t.parentElement.innerHTML = '<div class=\"w-full h-full flex items-center justify-center text-neutral-400\"><svg width=\"12\" height=\"12\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\"><path d=\"M9 18V5l12-2v13\"></path><circle cx=\"6\" cy=\"18\" r=\"3\"></circle><circle cx=\"18\" cy=\"16\" r=\"3\"></circle></svg></div>';
+                            }
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[13px] font-semibold text-white truncate">{track.title}</p>
+                      <p className="text-[11px] text-white/50 truncate mt-0.5">{track.artist}</p>
+                    </div>
+                  </div>
+
+                  {track.id === currentTrack.id && (
+                    <div className="flex items-end justify-center gap-0.5 h-3 w-3 flex-shrink-0">
+                      <span className="w-0.5 bg-white rounded-full animate-[pulse_0.6s_ease-in-out_infinite] h-full" />
+                      <span className="w-0.5 bg-white rounded-full animate-[pulse_0.8s_ease-in-out_infinite_0.2s] h-2/3" />
+                      <span className="w-0.5 bg-white rounded-full animate-[pulse_0.5s_ease-in-out_infinite_0.4s] h-4/5" />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : showLyrics ? (
+          /* Synced Floating Lyrics View (Seamless Full-Bleed Floating Kinetic Typography) */
+          <div className="w-full h-full flex flex-col overflow-hidden animate-in fade-in duration-200">
+            <MobileLyricsView
+              currentTrack={currentTrack}
+              currentTime={currentTime}
+              onSeek={onSeek}
+              ambientColor={colors?.primary}
+              dominantColors={colors}
+            />
+          </div>
+        ) : (
           /* Large Square Cover Art (Matching Figma 642x600 in-the-zone cover) */
           <div
-            ref={artRef}
-            className="w-full max-w-[320px] aspect-square rounded-[22px] overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.9)] border border-white/15 relative bg-neutral-900 flex items-center justify-center will-change-transform"
+            onClick={() => {
+              triggerHaptic(6);
+              setShowLyrics(true);
+            }}
+            className={`w-full max-w-[320px] aspect-square rounded-[22px] overflow-hidden shadow-[0_24px_60px_rgba(0,0,0,0.9)] border border-white/15 relative bg-neutral-900 flex items-center justify-center will-change-transform transition-transform duration-500 ease-out cursor-pointer ${
+              isPlaying ? 'scale-100' : 'scale-[0.88]'
+            }`}
+            title="Ketuk untuk melihat lirik"
           >
             {coverArtUrl ? (
               <img
                 src={coverArtUrl}
                 alt={currentTrack.title}
-                className="w-full h-full object-cover transition-transform duration-300"
+                className={`w-full h-full object-cover transition-transform duration-300 ${
+                  coverArtUrl.includes('i.ytimg.com') ? 'scale-[1.18]' : ''
+                }`}
                 loading="eager"
                 onError={(e) => {
                   const target = e.target as HTMLImageElement;
@@ -384,67 +498,17 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
               <div className="flex flex-col items-center justify-center gap-3 text-white/30">
                 <SFMusicNote size={64} fill="currentColor" />
                 <span className="text-xs font-semibold tracking-wider uppercase text-white/40">
-                  Apple Music
+                  Simple Music
                 </span>
               </div>
             )}
-          </div>
-        ) : (
-          /* Queue Drawer (Matching Figma mobile - player queue 3226:4431) */
-          <div className="w-full max-w-[360px] h-full flex flex-col liquid-glass rounded-[24px] p-4 overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <div>
-                <h3 className="text-sm font-bold text-white">Playing Next</h3>
-                <p className="text-[11px] text-white/50">{queue.length} Tracks in queue</p>
-              </div>
-              <button
-                onClick={() => setShowQueue(false)}
-                className="text-xs font-semibold text-[#FA2D48] px-3 py-1 rounded-full bg-white/5"
-              >
-                Close
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto divide-y divide-white/[0.06] pt-2 space-y-1">
-              {queue.map((track, idx) => (
-                <div
-                  key={`${track.id}-${idx}`}
-                  onClick={() => onPlayTrack && onPlayTrack(track)}
-                  className={`flex items-center justify-between py-2.5 px-2 rounded-xl cursor-pointer active:bg-white/10 transition-colors ${
-                    track.id === currentTrack.id ? 'bg-white/[0.08]' : ''
-                  }`}
-                >
-                  <div className="flex items-center gap-3 min-w-0 flex-1">
-                    <div className="w-9 h-9 rounded-[6px] overflow-hidden bg-neutral-800 flex-shrink-0">
-                      {track.thumbnailUrl ? (
-                        <img src={track.thumbnailUrl} alt="" className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="w-full h-full flex items-center justify-center">
-                          <SFMusicNote size={14} fill="#8E8E93" />
-                        </div>
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-[13px] font-semibold text-white truncate">{track.title}</p>
-                      <p className="text-[11px] text-white/50 truncate mt-0.5">{track.artist}</p>
-                    </div>
-                  </div>
-
-                  {track.id === currentTrack.id && (
-                    <span className="text-[10px] font-bold text-[#FA2D48] bg-[#FA2D48]/15 px-2 py-0.5 rounded-full">
-                      Playing
-                    </span>
-                  )}
-                </div>
-              ))}
-            </div>
           </div>
         )}
       </div>
 
       {/* Bottom Control Section (Matching Figma Player 402x346) */}
       <div className="relative z-10 px-7 pb-2 space-y-3.5 flex-shrink-0">
-        {/* Track Title & Artist (Matching Figma Frame 4: 20px SF Pro bold, 18px SF Pro medium) */}
+        {/* Track Title & Artist */}
         <div className="text-left">
           <h2 className="text-[20px] font-bold text-white tracking-tight leading-snug line-clamp-1">
             {currentTrack.title}
@@ -454,16 +518,16 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
           </p>
         </div>
 
-        {/* The Signature Figma 3-Pill Action Row (Matching Figma Frame 196: 50x50, 158x50, 50x50 with Liquid Glass) */}
+        {/* The Signature Action Row */}
         <div className="flex items-center justify-between gap-3 pt-0.5">
-          {/* Left Pill (50x50): AirPlay / Download Status (Figma Symbol 􀌮) */}
+          {/* Left Pill (50x50): AirPlay / Download Status */}
           <button
             onClick={() => {
               triggerHaptic(8);
               handleDownloadToggle();
             }}
             className={`w-[50px] h-[50px] rounded-full liquid-glass-pill flex items-center justify-center active:scale-95 transition-all ${
-              isDownloaded ? 'text-emerald-400 border-emerald-500/40' : 'text-white/80 hover:text-white'
+              isDownloaded ? 'text-white border-white/30' : 'text-white/80 hover:text-white'
             }`}
             aria-label="Download Offline"
             title={isDownloaded ? 'Downloaded Offline (0ms)' : 'Download Offline'}
@@ -471,13 +535,13 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
             {isDownloading ? (
               <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
             ) : isDownloaded ? (
-              <SFCheckmark size={20} fill="#34d399" />
+              <SFCheckmark size={20} fill="#FFFFFF" />
             ) : (
               <SFArrowDownCircle size={22} fill="currentColor" />
             )}
           </button>
 
-          {/* Center Pill (158x50): Heart (􀋂), Shuffle (􀑪), More Options (􀍠) */}
+          {/* Center Pill (158x50): Heart, Shuffle, More Options */}
           <div className="flex-1 max-w-[190px] h-[50px] rounded-full liquid-glass-pill px-3 flex items-center justify-around">
             {/* 1. Favorite Heart */}
             <button
@@ -489,7 +553,7 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
               aria-label="Favorite"
             >
               {isLiked ? (
-                <SFHeartFill size={20} fill="#FA2D48" />
+                <SFHeartFill size={20} fill="#FFFFFF" />
               ) : (
                 <SFHeart size={20} fill="#FFFFFF" />
               )}
@@ -502,23 +566,27 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
                 onToggleShuffle();
               }}
               className={`w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-transform ${
-                isShuffle ? 'text-[#FA2D48]' : 'text-white/70 hover:text-white'
+                isShuffle ? 'text-white font-bold' : 'text-white/40 hover:text-white'
               }`}
               aria-label="Shuffle"
             >
               <SFShuffle size={19} fill="currentColor" />
             </button>
 
-            {/* 3. More / Equalizer */}
+            {/* 3. Synced Lyrics Toggle (Figma / Metrolist Symbol) */}
             <button
               onClick={() => {
                 triggerHaptic(8);
-                onOpenEQ();
+                setShowQueue(false);
+                setShowLyrics(!showLyrics);
               }}
-              className="w-10 h-10 rounded-full flex items-center justify-center text-white/70 hover:text-white active:scale-90 transition-transform"
-              aria-label="Equalizer"
+              className={`w-10 h-10 rounded-full flex items-center justify-center active:scale-90 transition-all ${
+                showLyrics ? 'text-white bg-white/15' : 'text-white/40 hover:text-white'
+              }`}
+              aria-label="Lyrics"
+              title={showLyrics ? 'Sembunyikan Lirik' : 'Tampilkan Lirik'}
             >
-              <SFSliderHorizontal3 size={19} fill="currentColor" />
+              <SFQuoteBubbleFill size={19} fill="currentColor" />
             </button>
           </div>
 
@@ -526,6 +594,7 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
           <button
             onClick={() => {
               triggerHaptic(8);
+              setShowLyrics(false);
               setShowQueue(!showQueue);
             }}
             className={`w-[50px] h-[50px] rounded-full liquid-glass-pill flex items-center justify-center active:scale-95 transition-all ${
@@ -549,10 +618,6 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
               onChange={handleSeekInput}
               onPointerDown={handlePointerDown}
               onPointerUp={handlePointerUp}
-              onTouchStart={handlePointerDown}
-              onTouchEnd={handlePointerUp}
-              onMouseDown={handlePointerDown}
-              onMouseUp={handlePointerUp}
               style={{
                 background: `linear-gradient(to right, #FFFFFF 0%, #FFFFFF ${progressPercent}%, rgba(255, 255, 255, 0.22) ${progressPercent}%, rgba(255, 255, 255, 0.22) 100%)`,
               }}
@@ -584,7 +649,7 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
             aria-label="Favorite"
           >
             {isLiked ? (
-              <SFHeartFill size={20} fill="#FA2D48" />
+              <SFHeartFill size={20} fill="#FFFFFF" />
             ) : (
               <SFHeart size={20} fill="rgba(255,255,255,0.7)" />
             )}
@@ -604,10 +669,8 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
 
           {/* Play / Pause Glyph Button (Matching Figma 􀊄 32px raw glyph icon) */}
           <button
-            ref={playBtnRef}
             onClick={() => {
               triggerHaptic(12);
-              if (playBtnRef.current) animatePress(playBtnRef.current);
               onTogglePlay();
             }}
             className="w-12 h-12 flex items-center justify-center text-white active:scale-90 transition-transform"
@@ -639,7 +702,7 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
               setShowAirplayModal(true);
             }}
             className={`w-9 h-9 flex items-center justify-center transition-all active:scale-90 ${
-              selectedDevice === 'laptop' ? 'text-emerald-400' : 'text-white/60 hover:text-white'
+              selectedDevice === 'laptop' ? 'text-white' : 'text-white/60 hover:text-white'
             }`}
             aria-label="Audio Output"
           >
@@ -706,7 +769,7 @@ export const MobileNowPlayingModal: React.FC<MobileNowPlayingModalProps> = ({
                     <p className="text-sm font-semibold">Laptop / Studio (AuraSync)</p>
                     <p className="text-xs text-white/50">
                       {syncStatus.isConnected
-                        ? 'Connected • Lossless 24-bit/96kHz'
+                        ? 'Connected • Hi-Res 24-bit/96kHz'
                         : 'Searching on local Wi-Fi...'}
                     </p>
                   </div>

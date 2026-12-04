@@ -11,8 +11,10 @@ import {
   SFDisc,
   SFChevronRight,
 } from '../common/AppleIcons';
+import { CircularDownloadProgress } from '../common/CircularDownloadProgress';
 import { MobileDownloadService } from '../../services/mobileDownloadService';
 import { ApiClient, ArtistDetail } from '../../services/apiClient';
+import { MobileYoutubeService } from '../../services/mobileYoutubeService';
 
 interface MobileArtistDetailViewProps {
   artistId?: string;
@@ -20,7 +22,14 @@ interface MobileArtistDetailViewProps {
   onBack: () => void;
   onPlayTrack: (track: Track) => void;
   onPlayPlaylist?: (tracks: Track[], startIndex?: number) => void;
-  onSelectAlbum?: (albumId: string) => void;
+  onSelectAlbum?: (
+    albumId: string,
+    albumTitle?: string,
+    artistId?: string,
+    coverUrl?: string,
+    artistName?: string,
+    year?: string
+  ) => void;
   onSelectArtist?: (artistId: string, artistName: string) => void;
 }
 
@@ -46,30 +55,7 @@ export const MobileArtistDetailView: React.FC<MobileArtistDetailViewProps> = ({
     } catch {}
   };
 
-  useEffect(() => {
-    MobileDownloadService.getDownloadedTracks().then((list) => {
-      setDownloadedIds(new Set(list.map((t) => t.id)));
-    });
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    setLoading(true);
-
-    const targetKey = artistName || artistId || '';
-    if (!targetKey) return;
-    ApiClient.getArtistDetail(targetKey).then((data) => {
-      if (!active) return;
-      if (data) {
-        setArtistDetail(data);
-      }
-      setLoading(false);
-    });
-
-    return () => {
-      active = false;
-    };
-  }, [artistId, artistName]);
+  const [downloadingMap, setDownloadingMap] = useState<Map<string, number>>(new Map());
 
   const displayName = artistDetail?.name || artistName;
   const heroImage = artistDetail?.bannerUrl || '';
@@ -78,6 +64,60 @@ export const MobileArtistDetailView: React.FC<MobileArtistDetailViewProps> = ({
   const singles = artistDetail?.singles || [];
   const videos = artistDetail?.videos || [];
   const related = artistDetail?.relatedArtists || [];
+
+  useEffect(() => {
+    const updateDownloads = () => {
+      MobileDownloadService.getDownloadedTracks().then((list) => {
+        setDownloadedIds(new Set(list.map((t) => t.id)));
+      });
+      const nextMap = new Map<string, number>();
+      topSongs.forEach((t) => {
+        const pct = MobileDownloadService.getProgress(t.id);
+        if (pct !== null) {
+          nextMap.set(t.id, pct);
+        }
+      });
+      setDownloadingMap(nextMap);
+    };
+
+    updateDownloads();
+    const unsubscribe = MobileDownloadService.subscribe(updateDownloads);
+    return () => unsubscribe();
+  }, [topSongs]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+
+    // Prioritize explicit artistId (UC... / channelId) to prevent wrong artist name collisions
+    const targetKey = artistId || artistName || '';
+    if (!targetKey) {
+      setLoading(false);
+      return;
+    }
+
+    (async () => {
+      let data: ArtistDetail | null = null;
+      try {
+        data = await ApiClient.getArtistDetail(targetKey);
+      } catch {}
+
+      if (!data || !data.topSongs || data.topSongs.length === 0) {
+        data = await MobileYoutubeService.getArtistDetail(targetKey);
+      }
+
+      if (active && data) {
+        setArtistDetail(data);
+      }
+      if (active) {
+        setLoading(false);
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [artistId, artistName]);
 
   return (
     <div className="flex-1 overflow-y-auto select-none pb-44 text-white font-sans animate-in fade-in duration-200 scrollbar-none">
@@ -181,14 +221,21 @@ export const MobileArtistDetailView: React.FC<MobileArtistDetailViewProps> = ({
                 <div className="space-y-1.5">
                   {topSongs.slice(0, 5).map((track, idx) => {
                     const isDownloaded = downloadedIds.has(track.id);
+                    const currentPct = downloadingMap.get(track.id);
+                    const isDownloadingThis = currentPct !== undefined && currentPct !== null;
+
                     return (
                       <div
                         key={`${track.id}-${idx}`}
                         onClick={() => {
                           triggerHaptic(8);
-                          onPlayTrack(track);
+                          if (onPlayPlaylist) {
+                            onPlayPlaylist(topSongs, idx);
+                          } else {
+                            onPlayTrack(track);
+                          }
                         }}
-                        className="flex items-center justify-between p-2 rounded-2xl hover:bg-white/[0.06] active:bg-white/[0.1] cursor-pointer transition-colors"
+                        className="flex items-center justify-between p-2 rounded-xl hover:bg-white/[0.04] active:bg-white/[0.08] cursor-pointer transition-colors"
                       >
                         <div className="flex items-center gap-3.5 min-w-0 flex-1">
                           <span className="w-4 text-center text-xs font-medium tabular-nums text-neutral-500 flex-shrink-0">
@@ -210,16 +257,21 @@ export const MobileArtistDetailView: React.FC<MobileArtistDetailViewProps> = ({
                         </div>
 
                         <div className="flex items-center gap-2 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            onClick={async () => {
-                              triggerHaptic(10);
-                              await MobileDownloadService.downloadTrack(track);
-                              setDownloadedIds((prev) => new Set([...prev, track.id]));
-                            }}
-                            className="w-8 h-8 rounded-full flex items-center justify-center text-neutral-500 hover:text-white"
-                          >
-                            {isDownloaded ? <SFCheckmark size={15} fill="#FFFFFF" /> : <SFArrowDownCircle size={17} fill="currentColor" />}
-                          </button>
+                          {isDownloadingThis ? (
+                            <CircularDownloadProgress progress={currentPct} size={26} />
+                          ) : (
+                            <button
+                              onClick={async () => {
+                                triggerHaptic(10);
+                                await MobileDownloadService.downloadTrack(track);
+                                setDownloadedIds((prev) => new Set([...prev, track.id]));
+                              }}
+                              className="w-7 h-7 rounded-full flex items-center justify-center text-neutral-400 hover:text-white transition-colors active:scale-90"
+                              title={isDownloaded ? 'Sudah Diunduh' : 'Unduh Offline'}
+                            >
+                              {isDownloaded ? <SFCheckmark size={14} fill="#FFFFFF" /> : <SFArrowDownCircle size={16} fill="currentColor" />}
+                            </button>
+                          )}
                         </div>
                       </div>
                     );
@@ -238,7 +290,12 @@ export const MobileArtistDetailView: React.FC<MobileArtistDetailViewProps> = ({
                   {albums.map((alb, i) => (
                     <div
                       key={`${alb.id}-${i}`}
-                      onClick={() => onSelectAlbum && onSelectAlbum(alb.id)}
+                      onClick={() => {
+                        triggerHaptic(8);
+                        if (onSelectAlbum) {
+                          onSelectAlbum(alb.id, alb.title, artistId, alb.thumbnailUrl, displayName, alb.year);
+                        }
+                      }}
                       className="w-36 flex-shrink-0 cursor-pointer group active:scale-95 transition-transform snap-start"
                     >
                       <div className="w-36 h-36 rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 shadow-md mb-2 relative">
@@ -273,7 +330,12 @@ export const MobileArtistDetailView: React.FC<MobileArtistDetailViewProps> = ({
                   {singles.map((s, i) => (
                     <div
                       key={`${s.id}-${i}`}
-                      onClick={() => onSelectAlbum && onSelectAlbum(s.id)}
+                      onClick={() => {
+                        triggerHaptic(8);
+                        if (onSelectAlbum) {
+                          onSelectAlbum(s.id, s.title, artistId, s.thumbnailUrl, displayName, s.year);
+                        }
+                      }}
                       className="w-32 flex-shrink-0 cursor-pointer group active:scale-95 transition-transform snap-start"
                     >
                       <div className="w-32 h-32 rounded-2xl overflow-hidden bg-neutral-900 border border-white/10 shadow-md mb-2">

@@ -108,7 +108,7 @@ export const MobileAuthModal: React.FC<MobileAuthModalProps> = ({
             </div>
             <div>
               <h3 className="text-[17px] font-bold text-white tracking-tight">
-                {mode === 'login' ? 'Masuk ke AuraAudio' : 'Buat Akun Baru'}
+                {mode === 'login' ? 'Masuk ke Simple Music' : 'Buat Akun Baru'}
               </h3>
               <p className="text-[11px] text-neutral-400">Sinkronisasi Musik & Server Cloud</p>
             </div>
@@ -122,7 +122,7 @@ export const MobileAuthModal: React.FC<MobileAuthModalProps> = ({
           </button>
         </div>
 
-        {/* Mode Switcher (Apple Segments) */}
+        {/* Mode Switcher */}
         <div className="mt-5 p-1 bg-black/40 border border-white/10 rounded-2xl flex items-center">
           <button
             type="button"
@@ -230,7 +230,7 @@ export const MobileAuthModal: React.FC<MobileAuthModalProps> = ({
 
         {/* Benefits Footnote */}
         <p className="mt-5 text-[11px] text-center text-neutral-500 leading-relaxed">
-          Dengan masuk, seluruh koleksi playlist, riwayat putar, dan lagu favorit akan tersimpan aman di server database AuraAudio.
+          Dengan masuk, seluruh koleksi playlist, riwayat putar, dan lagu favorit akan tersimpan aman di server database Simple Music.
         </p>
       </div>
     </div>

@@ -1,7 +1,7 @@
 {
   "name": "auraaudio-mobile",
-  "version": "1.0.1",
-  "description": "AuraAudio Mobile Music Player (Android APK & iOS)",
+  "version": "1.0.4",
+  "description": "Simple Music Mobile Player (Android APK & iOS)",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -18,6 +18,7 @@
     "@capacitor/preferences": "^7.0.0",
     "@capacitor/status-bar": "^7.0.0",
     "animejs": "^4.5.0",
+    "jsqr": "^1.4.0",
     "lucide-react": "^1.48.0",
     "papaparse": "^5.7.0",
     "react": "^19.3.0",

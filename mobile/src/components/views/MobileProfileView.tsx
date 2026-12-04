@@ -3,6 +3,9 @@ import { CrossfadeSettings } from '../../types/music';
 import { MobileDownloadService } from '../../services/mobileDownloadService';
 import { MobileAudioCache } from '../../services/mobileAudioCache';
 import { ApiClient, UserProfile } from '../../services/apiClient';
+import { AuraSyncService } from '../../services/auraSyncService';
+import { MobileQrScannerModal, QrSyncPayload } from '../MobileQrScannerModal';
+import { Camera, QrCode } from 'lucide-react';
 import {
   SFPersonCropCircle,
   SFSliderHorizontal3,
@@ -24,6 +27,7 @@ interface MobileProfileViewProps {
   user: UserProfile | null;
   onOpenAuth: (mode?: 'login' | 'register') => void;
   onLogout: () => void;
+  onUserUpdated?: (user: UserProfile) => void;
 }
 
 export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
@@ -36,6 +40,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
   user,
   onOpenAuth,
   onLogout,
+  onUserUpdated,
 }) => {
   // Storage Stats
   const [downloadCount, setDownloadCount] = useState<number>(0);
@@ -43,6 +48,44 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
   const [isClearingCache, setIsClearingCache] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
+
+  // Laptop Server Connection
+  const [serverUrlInput, setServerUrlInput] = useState<string>(() => ApiClient.getCustomServerUrl() || 'http://192.168.18.107:4000');
+  const [isServerLive, setIsServerLive] = useState<boolean>(false);
+  const [isTestingServer, setIsTestingServer] = useState<boolean>(false);
+
+  const handleQrSuccess = async (data: QrSyncPayload) => {
+    try {
+      const count = data.playlistsCount || (data.playlists ? data.playlists.length : 0);
+      setStatusMessage(
+        count > 0
+          ? `Semua playlist berhasil ditransfer (${count} playlist)`
+          : 'Semua playlist berhasil ditransfer'
+      );
+      setTimeout(() => setStatusMessage(null), 4500);
+    } catch {
+      setStatusMessage('Gagal mentransfer playlist.');
+      setTimeout(() => setStatusMessage(null), 3000);
+    }
+  };
+
+  useEffect(() => {
+    ApiClient.isServerAvailable().then(setIsServerLive);
+  }, []);
+
+  const handleTestServer = async () => {
+    setIsTestingServer(true);
+    try {
+      ApiClient.setCustomServerUrl(serverUrlInput);
+      const ok = await ApiClient.isServerAvailable(true);
+      setIsServerLive(ok);
+      setStatusMessage(ok ? 'Server laptop terhubung' : 'Server laptop offline (Mode Mandiri)');
+      setTimeout(() => setStatusMessage(null), 3000);
+    } finally {
+      setIsTestingServer(false);
+    }
+  };
 
   // App Settings Toggles
   const [soundCheck, setSoundCheck] = useState<boolean>(() => {
@@ -113,17 +156,17 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
           <div>
             <div className="flex items-center gap-3.5">
               <div className="w-14 h-14 rounded-full bg-gradient-to-br from-neutral-700 to-neutral-800 border border-white/15 flex items-center justify-center text-white font-bold text-xl shadow-sm flex-shrink-0">
-                {user.name.charAt(0).toUpperCase()}
+                {(user?.name || user?.email || 'Pengguna').charAt(0).toUpperCase()}
               </div>
 
               <div className="flex-1 min-w-0">
-                <h2 className="text-[17px] font-semibold text-white truncate">{user.name}</h2>
+                <h2 className="text-[17px] font-semibold text-white truncate">{user?.name || user?.email || 'Pengguna'}</h2>
                 <div className="flex items-center gap-1.5 mt-0.5 text-neutral-400">
-                  <span className="text-[13px] truncate">{user.email}</span>
+                  <span className="text-[13px] truncate">{user?.email || 'Mode Mandiri'}</span>
                 </div>
                 <div className="flex items-center gap-1.5 mt-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.8)]" />
-                  <p className="text-[11px] text-neutral-400">Akun Aura • Tersinkron Cloud</p>
+                  <p className="text-[11px] text-neutral-400">Akun Simple Music • Tersimpan Lokal & Cloud</p>
                 </div>
               </div>
             </div>
@@ -153,7 +196,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
               </div>
 
               <div className="flex-1 min-w-0">
-                <h2 className="text-[17px] font-semibold text-white">AuraAudio ID</h2>
+                <h2 className="text-[17px] font-semibold text-white">Simple Music ID</h2>
                 <p className="text-[13px] text-neutral-400 mt-0.5">Mode Tamu (Guest)</p>
                 <p className="text-[11px] text-neutral-500 mt-0.5">
                   Masuk untuk sinkronisasi lagu & riwayat
@@ -184,7 +227,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
         <div className="text-[12px] uppercase font-semibold text-neutral-400 px-3 mb-2 tracking-wider">
           Audio & Playback
         </div>
-        <div className="bg-[#1C1C1E] rounded-2xl border border-white/5 divide-y divide-white/[0.06] shadow-sm overflow-hidden">
+        <div className="bg-[#1C1C1E] rounded-2xl divide-y divide-white/[0.06] shadow-sm overflow-hidden">
           {/* Audio Quality (Monochrome Icon) */}
           <div className="flex items-center justify-between p-3.5">
             <div className="flex items-center gap-3">
@@ -194,7 +237,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
               <span className="text-[15px] font-medium text-white">Audio Quality</span>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-[13px] text-neutral-400">Lossless</span>
+              <span className="text-[13px] text-neutral-400">High Fidelity</span>
               <SFChevronRight size={14} fill="#8E8E93" />
             </div>
           </div>
@@ -292,7 +335,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
         <div className="text-[12px] uppercase font-semibold text-neutral-400 px-3 mb-2 tracking-wider">
           Downloads & Storage
         </div>
-        <div className="bg-[#1C1C1E] rounded-2xl border border-white/5 divide-y divide-white/[0.06] shadow-sm overflow-hidden">
+        <div className="bg-[#1C1C1E] rounded-2xl divide-y divide-white/[0.06] shadow-sm overflow-hidden">
           {/* Downloaded Music */}
           <div
             onClick={onNavigateToLibraryDownloads}
@@ -338,7 +381,76 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
         <div className="text-[12px] uppercase font-semibold text-neutral-400 px-3 mb-2 tracking-wider">
           Connected Devices
         </div>
-        <div className="bg-[#1C1C1E] rounded-2xl border border-white/5 divide-y divide-white/[0.06] shadow-sm overflow-hidden">
+        <div className="bg-[#1C1C1E] rounded-2xl divide-y divide-white/[0.06] shadow-sm overflow-hidden">
+          {/* Quick QR Playlist Transfer Row */}
+          <div className="p-3.5 flex items-center justify-between bg-white/[0.02]">
+            <div className="flex items-center gap-3">
+              <div className="w-7 h-7 rounded-[7px] bg-white text-black flex items-center justify-center font-bold">
+                <QrCode size={15} />
+              </div>
+              <div>
+                <span className="text-[15px] font-medium text-white block leading-tight">
+                  Transfer Playlist dari Laptop
+                </span>
+                <span className="text-[11px] text-neutral-400">
+                  Pindai QR laptop untuk transfer seluruh playlist
+                </span>
+              </div>
+            </div>
+            <button
+              onClick={() => setIsScannerOpen(true)}
+              className="px-3.5 py-1.5 rounded-xl bg-white text-black text-xs font-semibold active:scale-95 transition-all shadow-sm flex items-center gap-1.5"
+            >
+              <Camera size={13} />
+              <span>Pindai</span>
+            </button>
+          </div>
+
+          {/* Laptop Server Connection */}
+          <div className="p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-7 h-7 rounded-[7px] bg-white/10 flex items-center justify-center text-white">
+                  <SFLaptopcomputer size={15} fill="#FFFFFF" />
+                </div>
+                <div>
+                  <span className="text-[15px] font-medium text-white block leading-tight">
+                    Server Laptop
+                  </span>
+                  <span className="text-[11px] text-neutral-500">Koneksi Akun & Sinkronisasi</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <div
+                  className={`w-2 h-2 rounded-full ${
+                    isServerLive ? 'bg-white shadow-[0_0_8px_rgba(255,255,255,0.8)]' : 'bg-neutral-600'
+                  }`}
+                />
+                <span className="text-xs text-neutral-400">
+                  {isServerLive ? 'Online' : 'Mandiri'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <input
+                type="text"
+                value={serverUrlInput}
+                onChange={(e) => setServerUrlInput(e.target.value)}
+                placeholder="http://192.168.18.107:4000"
+                className="flex-1 bg-black/40 border border-white/10 rounded-xl px-3 py-1.5 text-xs text-white placeholder-neutral-600 font-mono focus:outline-none focus:border-white/30"
+              />
+              <button
+                onClick={handleTestServer}
+                disabled={isTestingServer}
+                className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/15 active:scale-95 text-xs font-semibold text-white transition-all"
+              >
+                {isTestingServer ? 'Menguji...' : 'Uji'}
+              </button>
+            </div>
+          </div>
+
+          {/* AuraSync Direct Device Sync */}
           <div className="flex items-center justify-between p-3.5">
             <div className="flex items-center gap-3">
               <div className="w-7 h-7 rounded-[7px] bg-white/10 flex items-center justify-center text-white">
@@ -367,9 +479,16 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
 
       {/* Monochrome Footer Info */}
       <div className="text-center text-neutral-500 text-xs space-y-1 pt-2">
-        <p className="font-semibold text-neutral-400">AuraAudio Mobile</p>
-        <p className="text-[11px]">Versi 1.0.1 • Monokrom Minimalis</p>
+        <p className="font-semibold text-neutral-400">Simple Music Mobile</p>
+        <p className="text-[11px]">Versi 1.0.4 • Monokrom Minimalis</p>
       </div>
+
+      {/* QR Scanner Modal */}
+      <MobileQrScannerModal
+        isOpen={isScannerOpen}
+        onClose={() => setIsScannerOpen(false)}
+        onSuccess={handleQrSuccess}
+      />
     </div>
   );
 };

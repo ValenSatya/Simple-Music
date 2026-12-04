@@ -76,7 +76,7 @@ export const MobileSongInfoModal: React.FC<MobileSongInfoModalProps> = ({
           <div className="rounded-2xl bg-white/[0.04] border border-white/5 divide-y divide-white/[0.06] text-xs">
             <div className="p-3 flex items-center justify-between">
               <span className="text-neutral-400">Audio Encoding</span>
-              <span className="font-semibold text-white">Apple Lossless (ALAC)</span>
+              <span className="font-semibold text-white">High Fidelity (FLAC)</span>
             </div>
             <div className="p-3 flex items-center justify-between">
               <span className="text-neutral-400">Sample Rate & Bit Depth</span>

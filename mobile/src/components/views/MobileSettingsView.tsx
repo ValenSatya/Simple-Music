@@ -62,7 +62,7 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
               setServerUrl(e.target.value);
               setTestResult(null);
             }}
-            placeholder="https://auraaudio-backend.onrender.com"
+            placeholder="http://192.168.18.107:4000"
             className="w-full bg-[#111113] border border-[#2A2A30] rounded-xl px-3 py-2 text-xs text-white placeholder-neutral-600 outline-none focus:border-white/40 font-mono"
           />
 
@@ -168,9 +168,9 @@ export const MobileSettingsView: React.FC<MobileSettingsViewProps> = ({
       <div className="bg-[#17171A] rounded-[16px] p-4 border border-[#202024] space-y-2">
         <div className="flex items-center gap-2">
           <Info size={16} className="text-[#8D8D93]" />
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[#8D8D93]">Tentang AuraAudio Mobile</h3>
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[#8D8D93]">Tentang Simple Music Mobile</h3>
         </div>
-        <p className="text-xs text-[#F4F4F0]">AuraAudio Mobile Edition v1.0.0</p>
+        <p className="text-xs text-[#F4F4F0]">Simple Music Mobile Edition v1.0.3</p>
         <p className="text-[11px] text-[#8D8D93] leading-relaxed">
           Dibangun dengan React, TypeScript, Tailwind CSS, dan Capacitor untuk performa audio mobile bertenaga tinggi.
         </p>

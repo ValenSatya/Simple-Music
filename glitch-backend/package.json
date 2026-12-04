@@ -1,0 +1,15 @@
+{
+  "name": "auraaudio-cloud-sync",
+  "version": "1.0.0",
+  "description": "AuraAudio 24/7 Cloud Sync Backend (Zero Credit Card, 100% Free on Glitch)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "jsonwebtoken": "^9.0.2"
+  }
+}

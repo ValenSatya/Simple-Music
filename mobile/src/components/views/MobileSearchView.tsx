@@ -31,15 +31,24 @@ import {
 
 interface MobileSearchViewProps {
   onPlayTrack: (track: Track) => void;
+  onPlayPlaylist?: (tracks: Track[], startIndex?: number) => void;
   onAddToQueue: (tracks: Track[]) => void;
   onSelectArtist?: (artistId: string, artistName: string) => void;
-  onSelectAlbum?: (albumId: string, albumTitle?: string) => void;
+  onSelectAlbum?: (
+    albumId: string,
+    albumTitle?: string,
+    artistId?: string,
+    coverUrl?: string,
+    artistName?: string,
+    year?: string
+  ) => void;
 }
 
 type SearchCategoryTab = 'all' | 'songs' | 'artists' | 'albums';
 
 export const MobileSearchView: React.FC<MobileSearchViewProps> = ({
   onPlayTrack,
+  onPlayPlaylist,
   onAddToQueue,
   onSelectArtist,
   onSelectAlbum,
@@ -84,6 +93,30 @@ export const MobileSearchView: React.FC<MobileSearchViewProps> = ({
     return unsub;
   }, []);
 
+  // Intercept hardware back button when inner modal or active search is open
+  useEffect(() => {
+    const handleHardwareBack = (e: Event) => {
+      if (songInfoTrack) {
+        e.preventDefault();
+        setSongInfoTrack(null);
+      } else if (actionMenuTrack) {
+        e.preventDefault();
+        setActionMenuTrack(null);
+      } else if (addToPlaylistTrack) {
+        e.preventDefault();
+        setAddToPlaylistTrack(null);
+      } else if (query.trim().length > 0) {
+        e.preventDefault();
+        setQuery('');
+        setResults([]);
+        setIsFocused(false);
+        inputRef.current?.blur();
+      }
+    };
+    window.addEventListener('hardwareBack', handleHardwareBack);
+    return () => window.removeEventListener('hardwareBack', handleHardwareBack);
+  }, [songInfoTrack, actionMenuTrack, addToPlaylistTrack, query]);
+
   // Figma Exact "Your Genres" (Frame 136) with real editorial artwork
   const yourGenres = [
     { title: 'Hip-Hop', cover: '/assets/cover746_33eaf06e.png', query: 'Hip-Hop Hits' },
@@ -113,12 +146,13 @@ export const MobileSearchView: React.FC<MobileSearchViewProps> = ({
     }
     const timer = setTimeout(() => {
       handleSearch(query);
-    }, 450);
+    }, 300);
     return () => clearTimeout(timer);
   }, [query]);
 
   const handleSearch = async (searchQuery: string) => {
-    if (!searchQuery.trim()) {
+    const q = searchQuery.trim();
+    if (!q) {
       setResults([]);
       setRealAlbums([]);
       setRealArtists([]);
@@ -127,27 +161,22 @@ export const MobileSearchView: React.FC<MobileSearchViewProps> = ({
     triggerHaptic(6);
     setIsSearching(true);
     try {
-      const unifiedData = await ApiClient.searchAll(searchQuery);
-      if (unifiedData && (unifiedData.songs.length > 0 || unifiedData.albums.length > 0)) {
-        setResults(unifiedData.songs);
-        setRealAlbums(unifiedData.albums);
-        setRealArtists(unifiedData.artists);
-      } else {
-        const searchTracks = await MobileYoutubeService.search(searchQuery);
-        const convertedTracks: Track[] = searchTracks.map((item: YTMusicTrackItem) => ({
-          id: item.id,
-          title: item.title,
-          artist: item.artist,
-          duration: item.duration,
-          sourceType: 'youtube',
-          url: item.url,
-          thumbnailUrl: item.thumbnailUrl,
-          dateAdded: Date.now(),
-        }));
-        setResults(convertedTracks);
-        setRealAlbums([]);
-        setRealArtists([]);
+      const isServerLive = await ApiClient.isServerAvailable();
+      if (isServerLive) {
+        const unifiedData = await ApiClient.searchAll(q);
+        if (unifiedData && (unifiedData.songs.length > 0 || unifiedData.albums.length > 0)) {
+          setResults(unifiedData.songs);
+          setRealAlbums(unifiedData.albums);
+          setRealArtists(unifiedData.artists);
+          return;
+        }
       }
+
+      // Fast Client-Side Standalone Search (~200ms) with full songs, albums, and artists
+      const unifiedData = await MobileYoutubeService.searchAll(q);
+      setResults(unifiedData.songs);
+      setRealAlbums(unifiedData.albums);
+      setRealArtists(unifiedData.artists);
     } catch (e) {
       console.warn('Search failed:', e);
     } finally {
@@ -238,7 +267,7 @@ export const MobileSearchView: React.FC<MobileSearchViewProps> = ({
             className="w-full bg-transparent text-white text-[14px] placeholder-neutral-500 font-normal outline-none border-none p-0 focus:outline-none focus:ring-0 leading-normal"
           />
 
-          {/* 3. Right Action: iOS Spinner, Clear (✕), or Mic */}
+          {/* 3. Right Action: iOS Spinner, Clear, or Mic */}
           <div className="relative z-10 flex items-center gap-1.5 ml-2 flex-shrink-0">
             {isSearching ? (
               <div className="w-4 h-4 border-2 border-white/20 border-t-white rounded-full animate-spin" />
@@ -320,7 +349,7 @@ export const MobileSearchView: React.FC<MobileSearchViewProps> = ({
 
           {isSearching && (
             <div className="py-12 text-center text-xs text-neutral-400 animate-fade-in-up">
-              Searching Apple Music database...
+              Searching Aura database...
             </div>
           )}
 
@@ -348,14 +377,18 @@ export const MobileSearchView: React.FC<MobileSearchViewProps> = ({
                 </div>
 
                 <div className="divide-y divide-white/[0.04]">
-                  {results.slice(0, 5).map((track) => {
+                  {results.slice(0, 5).map((track, trackIdx) => {
                     const isDownloaded = downloadedIds.has(track.id);
                     return (
                       <div
                         key={track.id}
                         onClick={() => {
                           triggerHaptic(8);
-                          onPlayTrack(track);
+                          if (onPlayPlaylist) {
+                            onPlayPlaylist(results, trackIdx);
+                          } else {
+                            onPlayTrack(track);
+                          }
                         }}
                         className="flex items-center justify-between py-2.5 px-0.5 hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors cursor-pointer"
                       >
@@ -489,7 +522,12 @@ export const MobileSearchView: React.FC<MobileSearchViewProps> = ({
                     {displayedAlbums.slice(0, 2).map((alb) => (
                       <div
                         key={alb.id}
-                        onClick={() => onSelectAlbum && onSelectAlbum(alb.id, alb.title)}
+                        onClick={() => {
+                          triggerHaptic(8);
+                          if (onSelectAlbum) {
+                            onSelectAlbum(alb.id, alb.title, undefined, alb.cover, alb.artist, alb.year);
+                          }
+                        }}
                         className="cursor-pointer active:scale-98 transition-transform flex flex-col gap-2"
                       >
                         <div className="w-full aspect-square rounded-[14px] overflow-hidden bg-neutral-900 border border-white/10 relative shadow-md">
@@ -525,14 +563,18 @@ export const MobileSearchView: React.FC<MobileSearchViewProps> = ({
           {/* TAB 2: SONGS ONLY - Full Flat List */}
           {!isSearching && activeSearchTab === 'songs' && (
             <div className="divide-y divide-white/[0.04] animate-fade-in-up">
-              {results.map((track) => {
+              {results.map((track, trackIdx) => {
                 const isDownloaded = downloadedIds.has(track.id);
                 return (
                   <div
                     key={track.id}
                     onClick={() => {
                       triggerHaptic(8);
-                      onPlayTrack(track);
+                      if (onPlayPlaylist) {
+                        onPlayPlaylist(results, trackIdx);
+                      } else {
+                        onPlayTrack(track);
+                      }
                     }}
                     className="flex items-center justify-between py-2.5 px-0.5 hover:bg-white/[0.04] active:bg-white/[0.08] transition-colors cursor-pointer"
                   >
@@ -636,7 +678,12 @@ export const MobileSearchView: React.FC<MobileSearchViewProps> = ({
               {displayedAlbums.map((alb) => (
                 <div
                   key={alb.id}
-                  onClick={() => onSelectAlbum && onSelectAlbum(alb.id, alb.title)}
+                  onClick={() => {
+                    triggerHaptic(8);
+                    if (onSelectAlbum) {
+                      onSelectAlbum(alb.id, alb.title, undefined, alb.cover, alb.artist, alb.year);
+                    }
+                  }}
                   className="cursor-pointer active:scale-98 transition-transform flex flex-col gap-2"
                 >
                   <div className="w-full aspect-square rounded-[14px] overflow-hidden bg-neutral-900 border border-white/10 relative shadow-md">

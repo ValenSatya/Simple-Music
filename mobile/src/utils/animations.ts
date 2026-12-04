@@ -2,7 +2,7 @@ import { useRef, useEffect } from 'react';
 import { animate, spring, createTimeline, eases, stagger } from 'animejs';
 
 /**
- * Standard Apple-grade Spring Curves
+ * Standard Studio-grade Spring Curves
  */
 export const AppleSprings = {
   // Snappy for buttons, icons, micro-interactions
@@ -14,16 +14,24 @@ export const AppleSprings = {
 };
 
 /**
- * Animate Bottom Sheet / Modal entrance with native Apple physics
+ * Animate Bottom Sheet / Modal entrance with native Fluid physics
  */
 export const animateSheetEntrance = (target: HTMLElement | null, onComplete?: () => void) => {
   if (!target) return;
-  const anim = animate(target, {
-    y: ['100%', '0%'],
-    opacity: [0.85, 1],
-    ease: AppleSprings.sheet,
-  });
-  if (onComplete) anim.then(onComplete);
+  try {
+    const anim = animate(target, {
+      y: ['100%', '0%'],
+      opacity: [0.85, 1],
+      ease: AppleSprings.sheet,
+    });
+    if (onComplete && anim && typeof anim.then === 'function') anim.then(onComplete);
+  } catch {
+    if (target) {
+      target.style.transform = 'translateY(0%)';
+      target.style.opacity = '1';
+    }
+    if (onComplete) onComplete();
+  }
 };
 
 /**
@@ -31,13 +39,17 @@ export const animateSheetEntrance = (target: HTMLElement | null, onComplete?: ()
  */
 export const animateSheetExit = (target: HTMLElement | null, onComplete?: () => void) => {
   if (!target) return;
-  const anim = animate(target, {
-    y: ['0%', '100%'],
-    opacity: [1, 0],
-    duration: 240,
-    ease: 'in(2)',
-  });
-  if (onComplete) anim.then(onComplete);
+  try {
+    const anim = animate(target, {
+      y: ['0%', '100%'],
+      opacity: [1, 0],
+      duration: 240,
+      ease: 'inQuad',
+    });
+    if (onComplete && anim && typeof anim.then === 'function') anim.then(onComplete);
+  } catch {
+    if (onComplete) onComplete();
+  }
 };
 
 /**
@@ -51,7 +63,9 @@ export const useAnimatedSheet = (isOpen: boolean, onClose: () => void) => {
     if (isOpen && sheetRef.current) {
       animateSheetEntrance(sheetRef.current);
       if (backdropRef.current) {
-        animate(backdropRef.current, { opacity: [0, 1], duration: 250, ease: 'out(2)' });
+        try {
+          animate(backdropRef.current, { opacity: [0, 1], duration: 250, ease: 'outQuad' });
+        } catch {}
       }
     }
   }, [isOpen]);
@@ -59,7 +73,9 @@ export const useAnimatedSheet = (isOpen: boolean, onClose: () => void) => {
   const handleDismiss = () => {
     if (sheetRef.current) {
       if (backdropRef.current) {
-        animate(backdropRef.current, { opacity: [1, 0], duration: 200, ease: 'in(2)' });
+        try {
+          animate(backdropRef.current, { opacity: [1, 0], duration: 200, ease: 'inQuad' });
+        } catch {}
       }
       animateSheetExit(sheetRef.current, onClose);
     } else {
@@ -75,12 +91,14 @@ export const useAnimatedSheet = (isOpen: boolean, onClose: () => void) => {
  */
 export const animatePress = (target: HTMLElement | null) => {
   if (!target) return;
-  animate(target, {
-    scale: [
-      { to: 0.92, duration: 90, ease: 'out(2)' },
-      { to: 1, duration: 180, ease: AppleSprings.snappy },
-    ],
-  });
+  try {
+    animate(target, {
+      scale: [
+        { to: 0.92, duration: 90, ease: 'outQuad' },
+        { to: 1, duration: 180, ease: AppleSprings.snappy },
+      ],
+    });
+  } catch {}
 };
 
 /**
@@ -88,13 +106,17 @@ export const animatePress = (target: HTMLElement | null) => {
  */
 export const animateViewEntrance = (target: HTMLElement | null, onComplete?: () => void) => {
   if (!target) return;
-  const anim = animate(target, {
-    opacity: [0, 1],
-    y: [12, 0],
-    duration: 280,
-    ease: 'out(3)',
-  });
-  if (onComplete) anim.then(onComplete);
+  try {
+    const anim = animate(target, {
+      opacity: [0, 1],
+      y: [12, 0],
+      duration: 280,
+      ease: 'outCubic',
+    });
+    if (onComplete && anim && typeof anim.then === 'function') anim.then(onComplete);
+  } catch {
+    if (onComplete) onComplete();
+  }
 };
 
 /**
@@ -102,14 +124,18 @@ export const animateViewEntrance = (target: HTMLElement | null, onComplete?: () 
  */
 export const animateStaggeredList = (targets: HTMLElement[] | string, onComplete?: () => void) => {
   if (!targets) return;
-  const anim = animate(targets, {
-    opacity: [0, 1],
-    y: [14, 0],
-    delay: stagger(35, { start: 20 }),
-    duration: 300,
-    ease: 'out(2.5)',
-  });
-  if (onComplete) anim.then(onComplete);
+  try {
+    const anim = animate(targets, {
+      opacity: [0, 1],
+      y: [14, 0],
+      delay: stagger(35, { start: 20 }),
+      duration: 300,
+      ease: 'outQuad',
+    });
+    if (onComplete && anim && typeof anim.then === 'function') anim.then(onComplete);
+  } catch {
+    if (onComplete) onComplete();
+  }
 };
 
 /**
@@ -117,12 +143,13 @@ export const animateStaggeredList = (targets: HTMLElement[] | string, onComplete
  */
 export const animateCoverPop = (target: HTMLElement | null) => {
   if (!target) return;
-  animate(target, {
-    scale: [0.94, 1],
-    opacity: [0.7, 1],
-    ease: AppleSprings.gentle,
-  });
+  try {
+    animate(target, {
+      scale: [0.94, 1],
+      opacity: [0.7, 1],
+      ease: AppleSprings.gentle,
+    });
+  } catch {}
 };
 
 export { animate, spring, createTimeline, eases, stagger };
-

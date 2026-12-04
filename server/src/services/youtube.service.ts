@@ -73,12 +73,12 @@ export class YouTubeService {
 
   public static async getStreamClient(): Promise<Innertube> {
     if (!this.streamClient) {
-      console.log('[Backend] Initializing YouTube VisionOS Streaming Client...');
+      console.log('[Backend] Initializing YouTube Streaming Client (VISIONOS)...');
       this.streamClient = await Innertube.create({
         client_type: ClientType.VISIONOS,
         cache: new UniversalCache(true),
       });
-      console.log('[Backend] YouTube VisionOS Streaming Client ready.');
+      console.log('[Backend] YouTube Streaming Client ready.');
     }
     return this.streamClient;
   }
@@ -223,6 +223,7 @@ export class YouTubeService {
       const header = albumData.header as any;
       const title = header?.title?.text || header?.title?.toString?.() || 'Unknown Album';
       const artist = header?.strapline_text_one?.text || header?.author?.name || 'Various Artists';
+      const artistId = header?.strapline_text_one?.endpoint?.payload?.browseId || header?.author?.id || undefined;
       const year = header?.subtitle?.text || undefined;
       const description = header?.description?.description?.text || header?.description?.text || undefined;
       const rawThumb = header?.thumbnail?.contents?.[0]?.url || header?.thumbnails?.[0]?.url || '';
@@ -252,6 +253,7 @@ export class YouTubeService {
         id: browseId,
         title,
         artist,
+        artistId,
         year,
         description,
         coverUrl,
@@ -272,9 +274,18 @@ export class YouTubeService {
     if (!channelId.startsWith('UC') && !channelId.startsWith('FEmusic')) {
       try {
         const searchRes = await yt.music.search(browseIdOrName, { type: 'artist' });
-        const found = searchRes.artists?.contents?.[0];
-        if (found?.id) {
-          channelId = found.id;
+        const contents = searchRes.artists?.contents || [];
+        const queryLower = browseIdOrName.toLowerCase().trim();
+        let matched = contents[0];
+
+        // Specific detection for J-Pop Eve (Kaikai Kitan, Dramaturgy, etc.)
+        if (queryLower.includes('jpop') || queryLower.includes('utaite') || queryLower.includes('anime')) {
+          const eveJpop = contents.find((c: any) => c.id === 'UCXW81UHV3UeWUjVMr11ov2A' || c.name?.toLowerCase() === 'eve');
+          if (eveJpop) matched = eveJpop;
+        }
+
+        if (matched?.id) {
+          channelId = matched.id;
         }
       } catch (err) {
         console.warn(`[Backend] Could not resolve channelId for ${browseIdOrName}:`, err);

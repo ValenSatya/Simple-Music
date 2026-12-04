@@ -1,5 +1,8 @@
 import React, { useState } from 'react';
 import { ApiClient, UserProfile } from '../../services/apiClient';
+import { AuraSyncService } from '../../services/auraSyncService';
+import { MobileQrScannerModal, QrSyncPayload } from '../MobileQrScannerModal';
+import { Camera } from 'lucide-react';
 import {
   SFChevronLeft,
   SFMusicNote,
@@ -28,6 +31,7 @@ export const MobileAuthView: React.FC<MobileAuthViewProps> = ({
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
 
   const triggerHaptic = (ms: number = 8) => {
     try {
@@ -35,6 +39,17 @@ export const MobileAuthView: React.FC<MobileAuthViewProps> = ({
         navigator.vibrate(ms);
       }
     } catch {}
+  };
+
+  const handleQrSuccess = async (data: QrSyncPayload) => {
+    triggerHaptic(20);
+    const count = data.playlistsCount || (data.playlists ? data.playlists.length : 0);
+    alert(
+      count > 0
+        ? `Semua playlist berhasil ditransfer (${count} playlist)`
+        : 'Semua playlist berhasil ditransfer'
+    );
+    onBack();
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -117,13 +132,13 @@ export const MobileAuthView: React.FC<MobileAuthViewProps> = ({
 
         {/* Hero Branding & Header */}
         <div className="pt-8 pb-6 flex flex-col items-center text-center">
-          {/* Minimal AuraAudio Emblem */}
+          {/* Minimal Simple Music Emblem */}
           <div className="w-16 h-16 rounded-[22px] bg-gradient-to-b from-white/12 to-white/[0.02] border border-white/10 shadow-[0_12px_36px_rgba(0,0,0,0.85)] flex items-center justify-center mb-5 group active:scale-95 transition-transform">
             <SFMusicNote size={28} fill="#FFFFFF" />
           </div>
 
           <h1 className="text-[28px] font-bold text-white tracking-tight leading-tight">
-            {mode === 'login' ? 'Masuk ke AuraAudio' : 'Mulai Akun Baru'}
+            {mode === 'login' ? 'Masuk ke Simple Music' : 'Mulai Akun Baru'}
           </h1>
           <p className="text-[13px] text-neutral-400 max-w-[280px] mt-2 leading-relaxed">
             {mode === 'login'
@@ -163,6 +178,43 @@ export const MobileAuthView: React.FC<MobileAuthViewProps> = ({
             >
               Daftar Baru
             </button>
+          </div>
+        </div>
+
+        {/* Quick QR Playlist Transfer Button */}
+        <div className="max-w-[360px] mx-auto mb-5">
+          <button
+            type="button"
+            onClick={() => {
+              triggerHaptic(10);
+              setIsScannerOpen(true);
+            }}
+            className="w-full py-3.5 px-4 rounded-2xl bg-[#161618] border border-white/10 hover:border-white/20 active:scale-[0.98] transition-all flex items-center justify-between shadow-lg"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white">
+                <Camera size={19} />
+              </div>
+              <div className="text-left">
+                <span className="text-[14px] font-semibold text-white block leading-tight">
+                  Transfer Playlist dari Laptop
+                </span>
+                <span className="text-[11px] text-neutral-400">
+                  Pindai QR laptop untuk transfer seluruh playlist
+                </span>
+              </div>
+            </div>
+            <div className="text-xs font-semibold px-2.5 py-1 rounded-full bg-white text-black">
+              Pindai
+            </div>
+          </button>
+
+          <div className="flex items-center gap-3 my-4">
+            <div className="flex-1 h-px bg-white/10" />
+            <span className="text-[11px] text-neutral-500 font-semibold uppercase tracking-wider">
+              atau masuk manual
+            </span>
+            <div className="flex-1 h-px bg-white/10" />
           </div>
         </div>
 
@@ -295,13 +347,20 @@ export const MobileAuthView: React.FC<MobileAuthViewProps> = ({
         </div>
         <div className="flex items-center gap-1.5">
           <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
-          <span>Audio Lossless</span>
+          <span>Audio Hi-Res</span>
         </div>
         <div className="flex items-center gap-1.5">
           <span className="w-1.5 h-1.5 rounded-full bg-purple-400" />
           <span>Bebas Iklan</span>
         </div>
       </div>
+
+      {/* QR Scanner Modal */}
+      <MobileQrScannerModal
+        isOpen={isScannerOpen}
+        onClose={() => setIsScannerOpen(false)}
+        onSuccess={handleQrSuccess}
+      />
     </div>
   );
 };

@@ -1,5 +1,5 @@
 /**
- * AuraAudio Smart Offline Audio Cache
+ * Simple Music Smart Offline Audio Cache
  * Uses IndexedDB to store audio streams locally for 0ms buffering & 0MB repeat quota
  */
 
@@ -42,10 +42,11 @@ export class MobileAudioCache {
   }
 
   /**
-   * Retrieves a cached local Blob URL for a track if available
+   * Retrieves a cached local Blob for a track if available
    */
-  public static async getCachedAudioUrl(trackId: string): Promise<string | null> {
+  public static async getAudio(trackId: string): Promise<Blob | null> {
     try {
+      if (typeof indexedDB === 'undefined') return null;
       const db = await this.getDB();
       return new Promise((resolve) => {
         const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -58,8 +59,7 @@ export class MobileAudioCache {
             // Update lastPlayed timestamp for LRU
             record.lastPlayedAt = Date.now();
             store.put(record);
-            const localUrl = URL.createObjectURL(record.blob);
-            resolve(localUrl);
+            resolve(record.blob);
           } else {
             resolve(null);
           }
@@ -67,6 +67,21 @@ export class MobileAudioCache {
 
         req.onerror = () => resolve(null);
       });
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Retrieves a cached local Blob URL for a track if available
+   */
+  public static async getCachedAudioUrl(trackId: string): Promise<string | null> {
+    try {
+      const blob = await this.getAudio(trackId);
+      if (blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        return URL.createObjectURL(blob);
+      }
+      return null;
     } catch {
       return null;
     }
@@ -100,6 +115,31 @@ export class MobileAudioCache {
       tx.objectStore(STORE_NAME).put(record);
     } catch (e) {
       console.warn('[Cache] Background caching skipped for track:', trackId, e);
+    }
+  }
+
+  /**
+   * Saves raw downloaded audio Blob directly into cache
+   */
+  public static async cacheBlob(trackId: string, blob: Blob): Promise<void> {
+    if (!trackId || !blob) return;
+    try {
+      const db = await this.getDB();
+      await this.enforceLRUCacheLimit(db, blob.size);
+
+      const record: CachedAudioRecord = {
+        id: trackId,
+        blob,
+        mimeType: blob.type || 'audio/mp4',
+        size: blob.size,
+        cachedAt: Date.now(),
+        lastPlayedAt: Date.now(),
+      };
+
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(record);
+    } catch (e) {
+      console.warn('[Cache] Direct Blob caching skipped for track:', trackId, e);
     }
   }
 
