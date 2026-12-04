@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, session, Tray, Menu, nativeImage, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, dialog, session, Tray, Menu, nativeImage, shell, net } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -32,13 +32,15 @@ let isQuitting = false;
 const isDev = process.env.NODE_ENV === 'development' || !app.isPackaged;
 
 async function createWindow() {
+  const appIconPath = path.join(__dirname, '../public/app-icon.png');
   mainWindow = new BrowserWindow({
     width: 1200,
     height: 800,
     minWidth: 980,
     minHeight: 650,
     backgroundColor: '#09090b',
-    title: 'AuraAudio Music Player',
+    title: 'Simple Music Player',
+    icon: fs.existsSync(appIconPath) ? appIconPath : undefined,
     frame: false,
     autoHideMenuBar: true,
     webPreferences: {
@@ -101,6 +103,9 @@ app.whenReady().then(async () => {
 
   // Initialize download manager
   downloadManager = new DownloadManager();
+  if (streamServer) {
+    streamServer.setDownloadManager(downloadManager);
+  }
 
   // Initialize authentication manager
   authManager = new AuthManager();
@@ -121,9 +126,53 @@ app.whenReady().then(async () => {
     });
   }
 
+  // Playlist transfer notification listener
+  if (streamServer) {
+    streamServer.onPlaylistTransferred((info) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('sync:playlist-transferred', info);
+      }
+    });
+  }
+
   // AuraSync broadcast IPC
   ipcMain.on('sync:broadcast-state', (_event, state: any) => {
     SyncServer.broadcastPlaybackState(state);
+  });
+
+  // Pairing & Network QR Payload for Mobile Playlist Transfer
+  let cachedPairingCode = `SMP-${Math.floor(1000 + Math.random() * 9000)}`;
+
+  ipcMain.handle('sync:getPairingPayload', async (_event, customIp?: string) => {
+    const nets = os.networkInterfaces();
+    const ips: string[] = [];
+    for (const name of Object.keys(nets)) {
+      for (const net of nets[name] || []) {
+        if (net.family === 'IPv4' && !net.internal) {
+          ips.push(net.address);
+        }
+      }
+    }
+    const hostIp = customIp || (ips.length > 0 ? ips[0] : '127.0.0.1');
+    const streamPort = streamServer ? streamServer.getPort() : 45454;
+
+    return {
+      app: 'SimpleMusic',
+      v: 1,
+      type: 'playlist_transfer',
+      title: 'Transfer Playlist ke HP',
+      transferUrl: `http://${hostIp}:${streamPort}/api/transfer-playlists`,
+      serverUrl: `http://${hostIp}:${streamPort}`,
+      wsHost: hostIp,
+      pairingCode: cachedPairingCode,
+      availableIps: ips.length > 0 ? ips : ['127.0.0.1'],
+      ts: Date.now(),
+    };
+  });
+
+  ipcMain.handle('sync:refreshPairingCode', async () => {
+    cachedPairingCode = `SMP-${Math.floor(1000 + Math.random() * 9000)}`;
+    return cachedPairingCode;
   });
 
   // Local Account IPC handlers
@@ -172,9 +221,13 @@ app.whenReady().then(async () => {
     return false;
   });
 
-  ipcMain.handle('youtube:resolveStream', async (_event, url: string) => {
+  ipcMain.handle('youtube:resolveStream', async (_event, url: string, preferCodec?: 'opus' | 'm4a') => {
     const cookiesPath = authManager && authManager.hasCookies() ? authManager.getCookiesPath() : undefined;
-    return await YouTubeService.resolveStreamUrl(url, cookiesPath);
+    return await YouTubeService.resolveStreamUrl(url, cookiesPath, preferCodec || 'opus');
+  });
+
+  ipcMain.handle('youtube:getStreamQuality', async (_event, url: string, preferCodec?: 'opus' | 'm4a') => {
+    return YouTubeService.getStreamQuality(url, preferCodec || 'opus');
   });
 
   // YouTube Music Account Client IPC
@@ -227,8 +280,23 @@ app.whenReady().then(async () => {
     return await YTMusicClient.getArtistDetails(browseId, artistName);
   });
 
+  ipcMain.handle(
+    'ytmusic:getAlbumDetails',
+    async (_event, browseId: string, albumTitle?: string, artistName?: string) => {
+      return await YTMusicClient.getAlbumDetails(browseId, albumTitle, artistName);
+    }
+  );
+
   ipcMain.handle('ytmusic:getPersonalizedDiscovery', async (_event, seeds: any[]) => {
     return await YTMusicClient.getPersonalizedDiscovery(seeds);
+  });
+
+  ipcMain.handle('ytmusic:getForYouFeed', async () => {
+    return await YTMusicClient.getForYouFeed();
+  });
+
+  ipcMain.handle('lyrics:getYTMusicLyrics', async (_event, videoId: string) => {
+    return await YTMusicClient.getYTMusicLyrics(videoId);
   });
 
   ipcMain.handle('media:resolveOfficialCover', async (_event, title: string, artist: string, fallbackThumb?: string) => {
@@ -395,6 +463,57 @@ app.whenReady().then(async () => {
     return downloadManager.getDownloadedItems();
   });
 
+  ipcMain.handle('lyrics:romanize', async (_event, lines: string[]) => {
+    if (!Array.isArray(lines) || lines.length === 0) return [];
+    const results: (string | null)[] = new Array(lines.length).fill(null);
+
+    const fetchRomanizedChunk = async (chunk: string[]): Promise<string[] | null> => {
+      try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 3000);
+        const query = encodeURIComponent(chunk.join('\n'));
+        const url = `https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=rm&q=${query}`;
+        const res = await net.fetch(url, { signal: controller.signal });
+        clearTimeout(timer);
+        if (!res.ok) return null;
+        const data: any = await res.json();
+        if (!Array.isArray(data) || !Array.isArray(data[0])) return null;
+        const combined = data[0]
+          .map((seg: any) => {
+            if (!Array.isArray(seg)) return '';
+            // seg[3] holds source transliteration when dt=rm is requested; fallback to seg[0] for ASCII/punctuation
+            return typeof seg[3] === 'string' && seg[3].trim()
+              ? seg[3]
+              : typeof seg[1] === 'string'
+              ? seg[1]
+              : '';
+          })
+          .join('');
+        const splitLines = combined.split(/\r?\n/).map((s: string) => s.trim());
+        if (splitLines.length === chunk.length) {
+          return splitLines;
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    };
+
+    // Batch in chunks of 16 lines to respect URL limits & align cleanly
+    const CHUNK_SIZE = 16;
+    for (let start = 0; start < lines.length; start += CHUNK_SIZE) {
+      const slice = lines.slice(start, start + CHUNK_SIZE).map((l) => l.replace(/\r?\n/g, ' ').trim());
+      const rom = await fetchRomanizedChunk(slice);
+      if (rom) {
+        for (let i = 0; i < rom.length; i++) {
+          if (rom[i]) results[start + i] = rom[i];
+        }
+      }
+    }
+
+    return results;
+  });
+
   ipcMain.handle('stream:getServerUrl', async () => {
     const port = streamServer ? streamServer.getPort() : 45454;
     return `http://127.0.0.1:${port}`;
@@ -462,9 +581,15 @@ const TRAY_ICON_PNG =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAJ0lEQVR4nGNgGL7gPw5AXwOIERspBlAciCQZgE0xxQaQBCg2gO4AAKGFn2GNdfcuAAAAAElFTkSuQmCC';
 
 function createTray() {
-  const icon = nativeImage.createFromDataURL(TRAY_ICON_PNG);
+  const iconPath = path.join(__dirname, '../public/app-icon.png');
+  let icon = fs.existsSync(iconPath)
+    ? nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 })
+    : nativeImage.createFromDataURL(TRAY_ICON_PNG);
+  if (icon.isEmpty()) {
+    icon = nativeImage.createFromDataURL(TRAY_ICON_PNG);
+  }
   tray = new Tray(icon);
-  tray.setToolTip('AuraAudio');
+  tray.setToolTip('Simple Music');
 
   updateTrayMenu();
 
@@ -487,7 +612,7 @@ function updateTrayMenu(trackTitle?: string) {
   if (!tray || tray.isDestroyed()) return;
 
   const contextMenu = Menu.buildFromTemplate([
-    { label: trackTitle ? `🎵 ${trackTitle}` : 'AuraAudio', enabled: false },
+    { label: trackTitle ? trackTitle : 'Simple Music', enabled: false },
     { type: 'separator' },
     {
       label: 'Putar / Jeda',
@@ -549,6 +674,7 @@ function openMiniPlayerWindow() {
     return;
   }
 
+  const appIconPath = path.join(__dirname, '../public/app-icon.png');
   miniPlayerWindow = new BrowserWindow({
     width: 360,
     height: 104,
@@ -559,6 +685,7 @@ function openMiniPlayerWindow() {
     frame: false,
     transparent: false,
     backgroundColor: '#09090b',
+    icon: fs.existsSync(appIconPath) ? appIconPath : undefined,
     skipTaskbar: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),

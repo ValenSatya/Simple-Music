@@ -1,21 +1,33 @@
-import React, { useMemo } from 'react';
-import { Track, UserProfile } from '../types/music';
+import React, { useState, useMemo, useRef, memo } from 'react';
+import { Track, UserProfile, LyricsRomanizeMode } from '../types/music';
 import { useTrackCover } from '../utils/coverArt';
 import { useCoverColors } from '../hooks/useCoverColors';
+import { useLyrics } from '../hooks/useLyrics';
+import { useArtistAvatar } from '../hooks/useArtistAvatar';
+import { LyricLine } from '../services/lyricsService';
 import {
-  Radio,
-  HardDrive,
   X,
   Disc,
   Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  Shuffle,
+  Airplay,
+  Star,
+  MoreHorizontal,
+  Maximize2,
   ListMusic,
-  Download,
-  Plus,
-  Sparkles,
   User,
   Music2,
-  ChevronRight,
+  MessageSquareText,
+  PanelRightClose,
+  Download,
+  ListPlus,
+  Plus,
+  Languages,
 } from 'lucide-react';
+import { useFavorites } from '../hooks/useFavorites';
 
 interface PlaylistOverviewPanelProps {
   currentTrack: Track | null;
@@ -29,13 +41,72 @@ interface PlaylistOverviewPanelProps {
     intensity: 'subtle' | 'medium' | 'vibrant';
   };
   upcomingTrack?: Track | null;
+  queue?: Track[];
+  currentTrackIndex?: number | null;
+  onSelectTrackIndex?: (index: number) => void;
   onPlayUpcoming?: () => void;
   onOpenQueue?: () => void;
   liveDuration?: number;
   onStartDownload?: (track: Track) => void;
   onOpenAddToPlaylistModal?: () => void;
   onNavigateToArtist?: (artist: string) => void;
+  // Playback control bindings
+  isPlaying?: boolean;
+  onTogglePlay?: () => void;
+  onNext?: () => void;
+  onPrev?: () => void;
+  currentTime?: number;
+  duration?: number;
+  onSeek?: (time: number) => void;
+  isShuffle?: boolean;
+  onToggleShuffle?: () => void;
+  onToggleFullscreen?: () => void;
+  romanizeLyrics?: boolean;
+  romanizeMode?: LyricsRomanizeMode;
+  onToggleRomanize?: () => void;
 }
+
+interface SidebarLyricRowProps {
+  line: LyricLine;
+  index: number;
+  isActive: boolean;
+  isPast: boolean;
+  romanizeLyrics: boolean;
+  romanizeMode: LyricsRomanizeMode;
+  onSelect: (line: LyricLine, index: number) => void;
+  registerRef: (index: number, el: HTMLDivElement | null) => void;
+}
+
+const SidebarLyricRow = memo<SidebarLyricRowProps>(
+  ({ line, index, isActive, isPast, romanizeLyrics, romanizeMode, onSelect, registerRef }) => {
+    const showSubRomanized = Boolean(romanizeLyrics && line.romanized && romanizeMode === 'sub');
+    const primaryText =
+      romanizeLyrics && line.romanized && romanizeMode === 'replace' ? line.romanized : line.text;
+
+    return (
+      <div
+        ref={(el) => registerRef(index, el)}
+        onClick={() => onSelect(line, index)}
+        className={`cursor-pointer py-1 leading-snug select-none origin-left will-change-transform transition-[transform,opacity] duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+          isActive
+            ? 'text-white scale-100 opacity-100'
+            : isPast
+            ? 'text-white scale-[0.86] opacity-[0.38] hover:opacity-75'
+            : 'text-white scale-[0.86] opacity-[0.48] hover:opacity-85'
+        }`}
+        style={isActive ? { textShadow: '0 2px 18px rgba(255,255,255,0.28)' } : undefined}
+      >
+        <p className="text-[21px] font-bold tracking-tight">{primaryText}</p>
+        {showSubRomanized && (
+          <p className="text-[12px] font-medium text-white/75 mt-0.5 tracking-normal leading-snug">
+            {line.romanized}
+          </p>
+        )}
+      </div>
+    );
+  }
+);
+SidebarLyricRow.displayName = 'SidebarLyricRow';
 
 function formatDuration(seconds: number): string {
   if (!seconds || seconds <= 0 || isNaN(seconds)) return '0:00';
@@ -47,285 +118,687 @@ function formatDuration(seconds: number): string {
 export const PlaylistOverviewPanel: React.FC<PlaylistOverviewPanelProps> = ({
   currentTrack,
   activePlaylistTitle = 'Koleksi Musik',
-  userProfile,
   isOpen = true,
   onClose,
   trackCount = 0,
-  dynamicLighting,
   upcomingTrack,
+  queue = [],
+  currentTrackIndex = -1,
+  onSelectTrackIndex,
   onPlayUpcoming,
   onOpenQueue,
-  liveDuration,
   onStartDownload,
   onOpenAddToPlaylistModal,
   onNavigateToArtist,
+  isPlaying = false,
+  onTogglePlay,
+  onNext,
+  onPrev,
+  currentTime = 0,
+  duration = 0,
+  onSeek,
+  isShuffle = false,
+  onToggleShuffle,
+  onToggleFullscreen,
+  romanizeLyrics = true,
+  romanizeMode = 'sub',
+  onToggleRomanize,
 }) => {
+  // 3-Mode switcher matching Figma (Lyrics / Main / Queue)
+  const [activeTab, setActiveTab] = useState<'lyrics' | 'main' | 'queue'>('main');
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+  const { isFavorite, toggleFavorite } = useFavorites();
+  const isLiked = isFavorite(currentTrack?.id);
+
+  React.useEffect(() => {
+    if (!isMoreMenuOpen) return;
+    const handleClose = () => setIsMoreMenuOpen(false);
+    window.addEventListener('click', handleClose);
+    return () => window.removeEventListener('click', handleClose);
+  }, [isMoreMenuOpen]);
+
+  const effectiveDuration = duration > 0 ? duration : currentTrack?.duration || 0;
+
+  const {
+    activeLines,
+    hasNonLatinLyrics,
+    isLoading: isLyricsLoading,
+    activeIndex,
+    containerRef: lyricsContainerRef,
+    lineRefs: lyricsLineRefs,
+    handleLineClick,
+    handleUserInteraction,
+  } = useLyrics(currentTrack, currentTime, onSeek, effectiveDuration, romanizeLyrics);
+
+  const registerLineRef = React.useCallback(
+    (index: number, el: HTMLDivElement | null) => {
+      if (el) {
+        lyricsLineRefs.current.set(index, el);
+      } else {
+        lyricsLineRefs.current.delete(index);
+      }
+    },
+    [lyricsLineRefs]
+  );
+
+  const { avatarUrl: artistAvatarUrl, primaryArtist } = useArtistAvatar(currentTrack?.artist);
+
   const coverUrl = useTrackCover(
     currentTrack?.title || '',
     currentTrack?.artist || '',
     currentTrack?.thumbnailUrl
   );
-  const coverColors = useCoverColors(coverUrl || currentTrack?.thumbnailUrl);
-  const isDynamicOn = dynamicLighting?.enabled ?? true;
+  const colors = useCoverColors(coverUrl);
 
-  const displayDuration = useMemo(() => {
-    if (liveDuration && liveDuration > 0) return formatDuration(liveDuration);
-    if (currentTrack?.duration && currentTrack.duration > 0) return formatDuration(currentTrack.duration);
-    return '--:--';
-  }, [currentTrack, liveDuration]);
+  // Interactive scrubber state
+  const progressBarRef = useRef<HTMLDivElement>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragTime, setDragTime] = useState(0);
+
+  const calculateSeekTime = (e: React.MouseEvent | MouseEvent) => {
+    if (!progressBarRef.current || effectiveDuration <= 0) return 0;
+    const rect = progressBarRef.current.getBoundingClientRect();
+    const pos = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    return pos * effectiveDuration;
+  };
+
+  const handleProgressBarClick = (e: React.MouseEvent) => {
+    const newTime = calculateSeekTime(e);
+    onSeek?.(newTime);
+  };
+
+  const handleProgressBarMouseDown = (e: React.MouseEvent) => {
+    setIsDragging(true);
+    setDragTime(calculateSeekTime(e));
+
+    const handleMouseMove = (moveEvent: MouseEvent) => {
+      setDragTime(calculateSeekTime(moveEvent));
+    };
+
+    const handleMouseUp = (upEvent: MouseEvent) => {
+      setIsDragging(false);
+      const finalTime = calculateSeekTime(upEvent);
+      onSeek?.(finalTime);
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+  };
+
+  const currentDisplayTime = isDragging ? dragTime : currentTime;
+  const progressPercent =
+    effectiveDuration > 0
+      ? Math.min(100, Math.max(0, (currentDisplayTime / effectiveDuration) * 100))
+      : 0;
+
+  // Compute up next queue items for Tab 3
+  const displayQueueTracks = useMemo(() => {
+    if (!queue || queue.length === 0) return [];
+    const validIndex = currentTrackIndex !== null && currentTrackIndex !== undefined ? currentTrackIndex : -1;
+    const startIndex = validIndex >= 0 ? validIndex + 1 : 0;
+    const upcoming = queue.slice(startIndex).map((track, i) => ({
+      ...track,
+      originalIndex: startIndex + i,
+    }));
+    if (upcoming.length > 0) return upcoming;
+    return queue.map((track, i) => ({ ...track, originalIndex: i }));
+  }, [queue, currentTrackIndex]);
 
   if (!isOpen) return null;
 
   return (
-    <aside className="w-80 lg:w-84 flex-shrink-0 bg-[#121216] border-l border-white/[0.06] flex flex-col h-full overflow-hidden select-none relative z-20 transition-all duration-300 animate-in fade-in slide-in-from-right-4 shadow-2xl">
-      {/* Panel Top Header Bar */}
-      <div className="h-14 px-5 flex items-center justify-between border-b border-white/[0.06] flex-shrink-0 bg-[#121216]/90 backdrop-blur-md">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse flex-shrink-0" />
-          <div className="min-w-0">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-white block truncate">
-              Sedang Diputar
-            </span>
-            <span className="text-[10px] text-zinc-400 block truncate">
-              {activePlaylistTitle}
-            </span>
-          </div>
+    <aside className="w-[358px] flex-shrink-0 bg-[#000000] flex flex-col h-full overflow-hidden select-none relative z-20 transition-all duration-300 shadow-2xl">
+      {/* 1. GPU-Isolated Living Ambient Aura (pre-feathered radial mesh — zero heavy backdrop blur thrash) */}
+      <div
+        className="absolute inset-0 pointer-events-none -z-10 overflow-hidden"
+        style={{ contain: 'strict', transform: 'translateZ(0)' }}
+      >
+        {/* Soft Cover Art Color Wash */}
+        {coverUrl && (
+          <div
+            className="absolute inset-0 bg-cover bg-center blur-[36px] opacity-40 animate-aura-backdrop scale-125"
+            style={{ backgroundImage: `url("${coverUrl}")` }}
+          />
+        )}
+
+        {/* Full-height atmospheric wash for radiant, non-muddy luminescence */}
+        <div
+          className="absolute inset-0 opacity-85 transition-colors duration-700"
+          style={{
+            background: `linear-gradient(170deg, ${colors.primary}c8 0%, ${colors.secondary}a0 45%, ${colors.primary}68 80%, #06060a 100%)`,
+          }}
+        />
+
+        {/* Pre-feathered Floating Aura Orb 1 - Top Left Primary */}
+        <div
+          className="absolute -top-24 -left-20 w-[440px] h-[540px] rounded-full opacity-75 animate-aura-1"
+          style={{
+            background: `radial-gradient(circle at 50% 45%, ${colors.primary}cc 0%, ${colors.primary}44 40%, transparent 72%)`,
+          }}
+        />
+
+        {/* Pre-feathered Floating Aura Orb 2 - Right Mid Secondary */}
+        <div
+          className="absolute top-1/4 -right-24 w-[420px] h-[520px] rounded-full opacity-70 animate-aura-2"
+          style={{
+            background: `radial-gradient(circle at 50% 50%, ${colors.secondary}cc 0%, ${colors.secondary}44 40%, transparent 72%)`,
+          }}
+        />
+
+        {/* Pre-feathered Floating Aura Orb 3 - Lower Ambient Pool */}
+        <div
+          className="absolute bottom-0 -left-16 w-[400px] h-[440px] rounded-full opacity-65 animate-aura-3"
+          style={{
+            background: `radial-gradient(circle at 50% 50%, ${colors.primary}bb 0%, ${colors.secondary}55 42%, transparent 72%)`,
+          }}
+        />
+
+        {/* Subtle Dark Legibility Tint (zero per-frame backdrop-blur copy) */}
+        <div className="absolute inset-0 bg-black/22" />
+      </div>
+
+      {/* 2. Top Header Bar with Liquid Glass 3-Mode Switcher */}
+      <div className="h-14 px-4 flex items-center justify-between flex-shrink-0 relative z-10">
+        {/* Fullscreen Expand Icon */}
+        <button
+          onClick={onToggleFullscreen}
+          className="w-8 h-8 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 active:scale-90 transition-all duration-200 apple-spring cursor-pointer"
+          title="Layar Penuh"
+        >
+          <Maximize2 size={16} />
+        </button>
+
+        {/* Figma Liquid Glass 3-Mode Switcher Capsule */}
+        <div className="flex items-center bg-white/10 backdrop-blur-xl rounded-full p-1 gap-1 shadow-inner">
+          <button
+            onClick={() => setActiveTab('lyrics')}
+            className={`apple-tab-press w-8 h-7 rounded-full flex items-center justify-center transition-all duration-200 apple-spring cursor-pointer ${
+              activeTab === 'lyrics'
+                ? 'bg-white/25 text-white shadow-sm scale-[1.02]'
+                : 'text-white/60 hover:text-white'
+            }`}
+            title="Lirik"
+          >
+            <MessageSquareText size={15} />
+          </button>
+          <button
+            onClick={() => setActiveTab('main')}
+            className={`apple-tab-press w-8 h-7 rounded-full flex items-center justify-center transition-all duration-200 apple-spring cursor-pointer ${
+              activeTab === 'main'
+                ? 'bg-white/25 text-white shadow-sm scale-[1.02]'
+                : 'text-white/60 hover:text-white'
+            }`}
+            title="Lagu"
+          >
+            <Music2 size={15} />
+          </button>
+          <button
+            onClick={() => setActiveTab('queue')}
+            className={`apple-tab-press w-8 h-7 rounded-full flex items-center justify-center transition-all duration-200 apple-spring cursor-pointer ${
+              activeTab === 'queue'
+                ? 'bg-white/25 text-white shadow-sm scale-[1.02]'
+                : 'text-white/60 hover:text-white'
+            }`}
+            title="Antrean"
+          >
+            <ListMusic size={15} />
+          </button>
         </div>
 
+        {/* Sidebar Close / Collapse Button */}
         {onClose && (
           <button
             onClick={onClose}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/10 active:scale-90 transition-all duration-200 apple-spring cursor-pointer"
             title="Tutup Panel"
           >
-            <X size={15} />
+            <PanelRightClose size={18} />
           </button>
         )}
       </div>
 
-      {/* Scrollable Content Container with Bottom Padding to avoid PlayerBar Collision */}
-      <div className="flex-1 overflow-y-auto p-5 pb-36 space-y-6 scrollbar-thin">
-        {/* 1. Large Cover Art with Ambient Glow */}
-        <div className="relative">
-          {/* Ambient Glow Backdrop */}
-          {coverUrl && isDynamicOn && (
+      {/* 3. Scrollable Middle Body */}
+      {/* Mode 1: Main (Now Playing View with Liquid Bleed Artwork matching Figma) */}
+      {activeTab === 'main' && (
+        <div className="animate-tab-enter flex-1 overflow-y-auto px-5 pb-4 flex flex-col scrollbar-none relative z-10">
+          {/* Edge-to-Edge Artwork with Downward Gradient Melt */}
+          <div className="relative w-full flex flex-col items-center pt-1">
             <div
-              className="absolute -inset-2 bg-cover bg-center opacity-30 filter blur-2xl scale-105 pointer-events-none rounded-2xl transition-all duration-700 -z-10"
-              style={{ backgroundImage: `url(${coverUrl})` }}
-            />
-          )}
-
-          <div className="relative aspect-square w-full rounded-[18px] overflow-hidden bg-[#1A1A22] border border-white/[0.08] shadow-[0_16px_36px_rgba(0,0,0,0.6)] flex items-center justify-center group">
-            {coverUrl ? (
-              <img
-                src={coverUrl}
-                alt={currentTrack?.title || 'Cover'}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-              />
-            ) : (
-              <div className="flex flex-col items-center justify-center gap-2 text-zinc-500">
-                <Disc size={44} strokeWidth={1.5} className="animate-spin-slow opacity-60" />
-                <span className="text-xs font-medium text-zinc-400">Pilih lagu untuk memutar</span>
-              </div>
-            )}
-
-            {currentTrack && (
-              <div className="absolute bottom-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-[10px] font-medium text-white shadow-md">
-                {currentTrack.isOffline ? (
-                  <>
-                    <HardDrive size={11} className="text-emerald-400" />
-                    <span>Lokal • Lossless</span>
-                  </>
-                ) : (
-                  <>
-                    <Radio size={11} className="text-blue-400" />
-                    <span>Stream • 256 kbps</span>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* 2. Track Title & Artist Metadata + Quick Actions */}
-        <div className="space-y-3">
-          <div>
-            <h2 className="text-base sm:text-lg font-bold text-white tracking-tight leading-snug line-clamp-2">
-              {currentTrack ? currentTrack.title : 'Tidak Ada Lagu'}
-            </h2>
-
-            {currentTrack?.artist && (
-              <button
-                onClick={() => onNavigateToArtist?.(currentTrack.artist)}
-                className="text-xs sm:text-sm font-medium text-zinc-300 hover:text-white transition-colors truncate mt-1 flex items-center gap-1.5 text-left group/art"
-                title={`Lihat artis ${currentTrack.artist}`}
-              >
-                <span className="group-hover/art:underline">{currentTrack.artist}</span>
-                <ChevronRight size={13} className="text-zinc-500 group-hover/art:text-white transition-colors" />
-              </button>
-            )}
-          </div>
-
-          {/* Quick Action Buttons */}
-          {currentTrack && (
-            <div className="flex items-center gap-2 pt-1 flex-wrap">
-              {onOpenAddToPlaylistModal && (
-                <button
-                  onClick={onOpenAddToPlaylistModal}
-                  className="px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 hover:text-white text-xs font-medium border border-white/[0.08] flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
-                  title="Tambah ke Playlist"
-                >
-                  <Plus size={14} />
-                  <span>Playlist</span>
-                </button>
-              )}
-
-              {onStartDownload && (
-                <button
-                  onClick={() => onStartDownload(currentTrack)}
-                  className="px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 hover:text-white text-xs font-medium border border-white/[0.08] flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
-                  title="Unduh untuk diputar offline"
-                >
-                  <Download size={13} />
-                  <span>Unduh</span>
-                </button>
-              )}
-
-              {onOpenQueue && (
-                <button
-                  onClick={onOpenQueue}
-                  className="px-3 py-1.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-zinc-200 hover:text-white text-xs font-medium border border-white/[0.08] flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
-                  title="Lihat antrean putar"
-                >
-                  <ListMusic size={14} />
-                  <span>Antrean</span>
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* 3. "Berikutnya di Antrean" (Next Track Preview) */}
-        <div className="p-3.5 rounded-[16px] bg-[#17171C] border border-white/[0.06] space-y-2.5 shadow-sm">
-          <div className="flex items-center justify-between text-[11px]">
-            <div className="flex items-center gap-1.5 text-zinc-400 font-semibold uppercase tracking-wider">
-              <Music2 size={13} />
-              <span>Berikutnya</span>
-            </div>
-            {onOpenQueue && (
-              <button
-                onClick={onOpenQueue}
-                className="text-[11px] text-zinc-400 hover:text-white font-medium transition-colors cursor-pointer"
-              >
-                Lihat Semua ({trackCount})
-              </button>
-            )}
-          </div>
-
-          {upcomingTrack ? (
-            <div
-              onClick={onPlayUpcoming}
-              className="flex items-center gap-3 p-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] transition-all cursor-pointer group/up"
+              className="relative w-full aspect-square max-h-[300px] overflow-hidden rounded-2xl shadow-[0_20px_40px_rgba(0,0,0,0.6)] animate-apple-glow group cursor-pointer transition-transform duration-500 apple-spring hover:scale-[1.02] active:scale-[0.98]"
+              style={{
+                WebkitMaskImage:
+                  'linear-gradient(to bottom, rgba(0,0,0,1) 65%, rgba(0,0,0,0) 100%)',
+                maskImage:
+                  'linear-gradient(to bottom, rgba(0,0,0,1) 65%, rgba(0,0,0,0) 100%)',
+              }}
             >
-              <div className="relative w-10 h-10 rounded-[8px] overflow-hidden bg-[#202028] flex-shrink-0 border border-white/[0.06]">
-                {upcomingTrack.thumbnailUrl ? (
-                  <img src={upcomingTrack.thumbnailUrl} alt={upcomingTrack.title} className="w-full h-full object-cover" />
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center text-zinc-500">
-                    <Disc size={16} />
+              {coverUrl ? (
+                <img
+                  src={coverUrl}
+                  alt={currentTrack?.title || 'Cover'}
+                  className="w-full h-full object-cover select-none transition-transform duration-700 apple-spring group-hover:scale-105"
+                />
+              ) : (
+                <div className="w-full h-full bg-[#18181B] flex flex-col items-center justify-center gap-2 text-white/40">
+                  <Disc size={48} className="animate-spin-slow opacity-50" />
+                  <span className="text-xs font-medium">Simple Music</span>
+                </div>
+              )}
+            </div>
+
+            {/* Featured Artists Section (Figma node) */}
+            {currentTrack?.artist && (
+              <div className="w-full mt-4 px-1">
+                <h4 className="text-sm font-bold text-white tracking-wide">
+                  Featured Artists
+                </h4>
+                <div
+                  onClick={() => onNavigateToArtist?.(primaryArtist || currentTrack.artist)}
+                  className="flex flex-col items-start mt-3 cursor-pointer group"
+                >
+                  <div className="w-14 h-14 rounded-full overflow-hidden bg-white/10 flex items-center justify-center shadow-lg ring-1 ring-white/20 group-hover:ring-white/50 group-hover:scale-105 active:scale-95 transition-all duration-300 apple-spring">
+                    {artistAvatarUrl ? (
+                      <img
+                        src={artistAvatarUrl}
+                        alt={primaryArtist || currentTrack.artist}
+                        className="w-full h-full object-cover select-none"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-tr from-white/15 to-white/25 flex items-center justify-center text-white/90 font-bold text-base select-none">
+                        {primaryArtist ? primaryArtist.charAt(0).toUpperCase() : <User size={22} className="text-white/80" />}
+                      </div>
+                    )}
                   </div>
-                )}
-                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/up:opacity-100 transition-opacity flex items-center justify-center">
-                  <Play size={14} fill="white" className="text-white ml-0.5" />
+                  <span className="mt-2 text-xs font-semibold text-white/90 group-hover:underline max-w-[140px] truncate transition-colors">
+                    {primaryArtist || currentTrack.artist}
+                  </span>
                 </div>
               </div>
+            )}
+          </div>
+        </div>
+      )}
 
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-semibold text-white truncate group-hover/up:text-zinc-200">
-                  {upcomingTrack.title}
-                </p>
-                <p className="text-[11px] text-zinc-400 truncate mt-0.5">
-                  {upcomingTrack.artist}
-                </p>
-              </div>
+      {/* Mode 2: Kinetic Lyrics */}
+      {activeTab === 'lyrics' && (
+        <div
+          ref={lyricsContainerRef}
+          onWheel={handleUserInteraction}
+          onTouchMove={handleUserInteraction}
+          className="animate-tab-enter flex-1 overflow-y-auto px-5 py-4 space-y-4 scrollbar-none text-left select-none relative z-10"
+          style={{ contain: 'layout style', transform: 'translateZ(0)' }}
+        >
+          {!isLyricsLoading && activeLines.length > 0 && hasNonLatinLyrics && onToggleRomanize && (
+            <div className="flex items-center justify-end pb-1">
+              <button
+                onClick={onToggleRomanize}
+                className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                  romanizeLyrics
+                    ? 'bg-white/20 text-white'
+                    : 'bg-white/[0.06] text-white/50 hover:text-white'
+                }`}
+                title={romanizeLyrics ? 'Matikan Romanisasi Lirik' : 'Aktifkan Romanisasi Lirik'}
+              >
+                <Languages size={14} />
+              </button>
+            </div>
+          )}
 
-              <span className="text-[11px] font-mono text-zinc-500 flex-shrink-0">
-                {formatDuration(upcomingTrack.duration)}
-              </span>
+          {isLyricsLoading ? (
+            <div className="pt-24 flex flex-col items-center justify-center text-center space-y-3">
+              <div className="w-6 h-6 border-2 border-white/20 border-t-white rounded-full animate-spin" />
+              <p className="text-xs text-white/70">Mencari lirik lagu...</p>
+            </div>
+          ) : activeLines.length > 0 ? (
+            <div className="pt-2 space-y-3.5 pb-36">
+              {activeLines.map((line, index) => (
+                <SidebarLyricRow
+                  key={`${index}-${line.time}`}
+                  line={line}
+                  index={index}
+                  isActive={index === activeIndex}
+                  isPast={activeIndex !== -1 && index < activeIndex}
+                  romanizeLyrics={romanizeLyrics}
+                  romanizeMode={romanizeMode}
+                  onSelect={handleLineClick}
+                  registerRef={registerLineRef}
+                />
+              ))}
             </div>
           ) : (
-            <div className="py-2 text-center text-xs text-zinc-500 font-normal">
-              Antrean berikutnya kosong
+            <div className="pt-24 flex flex-col items-center justify-center text-center space-y-2 text-white/40">
+              <MessageSquareText size={28} className="opacity-40" />
+              <p className="text-xs">Lirik belum tersedia untuk lagu ini</p>
             </div>
           )}
         </div>
+      )}
 
-        {/* 4. "Tentang Artis" Card */}
-        {currentTrack?.artist && (
-          <div className="p-4 rounded-[16px] bg-[#17171C] border border-white/[0.06] space-y-3 shadow-sm">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 block">
-              Tentang Artis
-            </span>
-
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-full bg-white/[0.06] border border-white/[0.1] flex items-center justify-center text-zinc-300 font-bold text-base flex-shrink-0">
-                <User size={18} />
+      {/* Mode 3: Queue (Up Next matching Figma) */}
+      {activeTab === 'queue' && (
+        <div className="animate-tab-enter flex-1 overflow-y-auto px-5 py-3 space-y-3 scrollbar-none relative z-10">
+          {/* Playing from Playlist Header Card */}
+          <div className="flex items-center justify-between p-3 rounded-2xl bg-white/[0.08] backdrop-blur-md shadow-sm">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-rose-500/90 flex items-center justify-center text-white flex-shrink-0 shadow-md">
+                <Star size={15} className="fill-current" />
               </div>
-              <div className="min-w-0 flex-1">
-                <h4 className="text-sm font-semibold text-white truncate">
-                  {currentTrack.artist}
-                </h4>
-                <p className="text-[11px] text-zinc-400 truncate mt-0.5">
-                  Kreator & Musisi
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-white/60">Playing from</p>
+                <p className="text-xs font-bold text-white truncate">
+                  {activePlaylistTitle}
                 </p>
               </div>
             </div>
+            {/* Animated Equalizer Waveform Indicator */}
+            <div className="flex items-end gap-1 h-4 px-1 flex-shrink-0">
+              <span
+                className={`w-0.5 rounded-full bg-white transition-all duration-300 ${
+                  isPlaying ? 'animate-eq-1' : 'h-1.5'
+                }`}
+              />
+              <span
+                className={`w-0.5 rounded-full bg-white transition-all duration-300 ${
+                  isPlaying ? 'animate-eq-2' : 'h-3'
+                }`}
+              />
+              <span
+                className={`w-0.5 rounded-full bg-white transition-all duration-300 ${
+                  isPlaying ? 'animate-eq-3' : 'h-2'
+                }`}
+              />
+              <span
+                className={`w-0.5 rounded-full bg-white transition-all duration-300 ${
+                  isPlaying ? 'animate-eq-4' : 'h-2.5'
+                }`}
+              />
+            </div>
+          </div>
 
-            {onNavigateToArtist && (
-              <button
-                onClick={() => onNavigateToArtist(currentTrack.artist)}
-                className="w-full py-2 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] text-xs font-medium text-zinc-300 hover:text-white border border-white/[0.06] flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          {/* Up Next List */}
+          <div className="space-y-1 pt-1">
+            {displayQueueTracks.length > 0 ? (
+              displayQueueTracks.map((track, idx) => {
+                const isCurrent = track.id === currentTrack?.id;
+                return (
+                  <div
+                    key={`${track.id}-${idx}`}
+                    onClick={() =>
+                      onSelectTrackIndex
+                        ? onSelectTrackIndex(track.originalIndex)
+                        : onPlayUpcoming?.()
+                    }
+                    className={`flex items-center gap-3 p-2 rounded-xl transition-all duration-200 apple-spring cursor-pointer group hover:translate-x-1 active:scale-[0.98] ${
+                      isCurrent
+                        ? 'bg-white/15'
+                        : 'hover:bg-white/10 active:bg-white/15'
+                    }`}
+                  >
+                    <div className="w-10 h-10 rounded-lg overflow-hidden bg-white/10 flex-shrink-0 shadow-sm relative group-hover:scale-105 transition-transform duration-200 apple-spring">
+                      {track.thumbnailUrl ? (
+                        <img
+                          src={track.thumbnailUrl}
+                          alt={track.title}
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <Disc size={18} className="text-white/50 m-auto mt-2.5" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p
+                        className={`text-xs font-semibold truncate group-hover:underline ${
+                          isCurrent ? 'text-white' : 'text-white/90'
+                        }`}
+                      >
+                        {track.title}
+                      </p>
+                      <p className="text-[11px] text-white/60 truncate mt-0.5">
+                        {track.artist}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 opacity-60 group-hover:opacity-100 transition-opacity">
+                      <ListMusic size={14} className="text-white/70" />
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          if (onOpenAddToPlaylistModal) onOpenAddToPlaylistModal();
+                        }}
+                        className="p-1 hover:text-white text-white/70 active:scale-90 transition-transform"
+                        title="Pilihan"
+                      >
+                        <MoreHorizontal size={14} />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            ) : upcomingTrack ? (
+              <div
+                onClick={onPlayUpcoming}
+                className="flex items-center gap-3 p-2.5 rounded-xl bg-white/[0.05] hover:bg-white/10 transition-all duration-200 apple-spring cursor-pointer group active:scale-[0.98]"
               >
-                <span>Buka Profil Artis & Diskografi</span>
-                <ChevronRight size={13} />
-              </button>
+                <div className="w-10 h-10 rounded-lg overflow-hidden bg-white/10 flex-shrink-0">
+                  {upcomingTrack.thumbnailUrl ? (
+                    <img
+                      src={upcomingTrack.thumbnailUrl}
+                      alt={upcomingTrack.title}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Disc size={18} className="text-white/40 m-auto mt-2.5" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-white truncate group-hover:underline">
+                    {upcomingTrack.title}
+                  </p>
+                  <p className="text-[11px] text-white/60 truncate">
+                    {upcomingTrack.artist}
+                  </p>
+                </div>
+                <span className="text-[11px] font-mono text-white/60 tabular-nums">
+                  {formatDuration(upcomingTrack.duration)}
+                </span>
+              </div>
+            ) : (
+              <div className="py-12 text-center text-xs text-white/40">
+                Antrean putar kosong
+              </div>
             )}
           </div>
-        )}
+        </div>
+      )}
 
-        {/* 5. Audio Fidelity & Technical Specifications Chips */}
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className="p-3 rounded-xl bg-[#17171C] border border-white/[0.06]">
-            <span className="text-[10px] text-zinc-400 font-medium block">Format Audio</span>
-            <span className="text-xs font-mono font-semibold text-white mt-0.5 block truncate">
-              {currentTrack?.sourceType === 'local' ? 'Lossless HQ' : 'AAC 256 kbps'}
-            </span>
+      {/* 4. Pinned Bottom Playback Controller matching Figma across ALL tabs */}
+      <div className="flex-shrink-0 px-5 pt-3 pb-5 bg-gradient-to-t from-black/80 via-black/40 to-transparent backdrop-blur-md relative z-10 select-none">
+        {/* Row 1: Track Info & Actions */}
+        <div className="flex items-center justify-between mb-2.5">
+          <div className="min-w-0 flex-1 pr-3">
+            <h3
+              className="text-sm font-bold text-white truncate leading-tight hover:underline cursor-pointer"
+              title={currentTrack?.title}
+            >
+              {currentTrack ? currentTrack.title : 'Simple Music'}
+            </h3>
+            <p
+              onClick={() =>
+                currentTrack && onNavigateToArtist?.(currentTrack.artist)
+              }
+              className="text-xs text-white/70 truncate mt-0.5 font-medium hover:text-white cursor-pointer transition-colors"
+              title={currentTrack?.artist}
+            >
+              {currentTrack ? currentTrack.artist : 'Pilih lagu untuk memutar'}
+            </p>
           </div>
+          <div className="flex items-center gap-1 flex-shrink-0 relative">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                if (currentTrack) toggleFavorite(currentTrack);
+              }}
+              className={`p-1.5 rounded-full hover:bg-white/10 active:scale-75 transition-all duration-200 apple-spring cursor-pointer ${
+                isLiked ? 'text-amber-400' : 'text-white/70 hover:text-white'
+              }`}
+              title={isLiked ? 'Batal Suka' : 'Suka'}
+            >
+              <Star size={17} className={isLiked ? 'fill-current' : ''} />
+            </button>
+            <div className="relative">
+              <button
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsMoreMenuOpen((prev) => !prev);
+                }}
+                className={`p-1.5 rounded-full hover:bg-white/10 active:scale-90 transition-all duration-200 apple-spring cursor-pointer ${
+                  isMoreMenuOpen ? 'bg-white/20 text-white' : 'text-white/70 hover:text-white'
+                }`}
+                title="Pilihan Lainnya"
+              >
+                <MoreHorizontal size={17} />
+              </button>
 
-          <div className="p-3 rounded-xl bg-[#17171C] border border-white/[0.06]">
-            <span className="text-[10px] text-zinc-400 font-medium block">Durasi</span>
-            <span className="text-xs font-mono font-semibold text-white mt-0.5 block">
-              {displayDuration}
-            </span>
-          </div>
+              {isMoreMenuOpen && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute right-0 bottom-full mb-2 w-52 py-1.5 bg-[#1F1F23] rounded-xl shadow-[0_16px_40px_rgba(0,0,0,0.85)] z-50 animate-in fade-in zoom-in-95 duration-150 text-left border-0"
+                >
+                  {onOpenAddToPlaylistModal && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsMoreMenuOpen(false);
+                        onOpenAddToPlaylistModal();
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-white hover:bg-white/10 transition-colors flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <ListPlus size={14} className="text-[#8E8E93]" />
+                      <span>Tambahkan ke Playlist</span>
+                    </button>
+                  )}
 
-          <div className="p-3 rounded-xl bg-[#17171C] border border-white/[0.06]">
-            <span className="text-[10px] text-zinc-400 font-medium block">Sumber</span>
-            <span className="text-xs font-semibold text-white mt-0.5 block truncate capitalize">
-              {currentTrack?.sourceType === 'youtube'
-                ? 'YouTube Music'
-                : currentTrack?.sourceType === 'local'
-                ? 'File Lokal'
-                : 'Cloud Stream'}
-            </span>
-          </div>
+                  {currentTrack && !currentTrack.isOffline && onStartDownload && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsMoreMenuOpen(false);
+                        onStartDownload(currentTrack);
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-white hover:bg-white/10 transition-colors flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <Download size={14} className="text-[#8E8E93]" />
+                      <span>Download Lagu Ini</span>
+                    </button>
+                  )}
 
-          <div className="p-3 rounded-xl bg-[#17171C] border border-white/[0.06]">
-            <span className="text-[10px] text-zinc-400 font-medium block">Total Antrean</span>
-            <span className="text-xs font-mono font-semibold text-white mt-0.5 block">
-              {trackCount} Lagu
-            </span>
+                  {onOpenQueue && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setIsMoreMenuOpen(false);
+                        onOpenQueue();
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-xs font-medium text-white hover:bg-white/10 transition-colors flex items-center gap-2.5 cursor-pointer"
+                    >
+                      <ListMusic size={14} className="text-[#8E8E93]" />
+                      <span>Buka Antrean</span>
+                    </button>
+                  )}
+
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (currentTrack) toggleFavorite(currentTrack);
+                      setIsMoreMenuOpen(false);
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium text-white hover:bg-white/10 transition-colors flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <Star
+                      size={14}
+                      className={isLiked ? 'fill-amber-400 text-amber-400' : 'text-[#8E8E93]'}
+                    />
+                    <span>{isLiked ? 'Hapus dari Disukai' : 'Sukai Lagu'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
+        </div>
+
+        {/* Row 2: Scrubber Progress Bar with Apple Spring thumb */}
+        <div className="space-y-1 mb-2">
+          <div
+            ref={progressBarRef}
+            onClick={handleProgressBarClick}
+            onMouseDown={handleProgressBarMouseDown}
+            className="group relative h-1 hover:h-2 bg-white/20 rounded-full cursor-pointer transition-all duration-150 flex items-center"
+          >
+            <div
+              className="h-full bg-white rounded-full relative transition-all duration-75"
+              style={{ width: `${progressPercent}%` }}
+            >
+              <div className="absolute right-0 top-1/2 -translate-y-1/2 w-2.5 h-2.5 bg-white rounded-full shadow-md scale-0 group-hover:scale-100 transition-transform duration-200 apple-spring" />
+            </div>
+          </div>
+          <div className="flex items-center justify-between text-[11px] font-mono text-white/70 tabular-nums">
+            <span>{formatDuration(currentDisplayTime)}</span>
+            <span>{formatDuration(effectiveDuration)}</span>
+          </div>
+        </div>
+
+        {/* Row 3: Playback Controls matching Figma with Apple Springs */}
+        <div className="flex items-center justify-between px-1">
+          {/* Airplay / Device Output */}
+          <button
+            className="p-1.5 text-white/70 hover:text-white hover:scale-110 active:scale-90 transition-all duration-200 apple-spring cursor-pointer"
+            title="Keluaran Audio"
+          >
+            <Airplay size={18} />
+          </button>
+
+          {/* Previous Track */}
+          <button
+            onClick={onPrev}
+            className="p-1.5 text-white/90 hover:text-white hover:scale-110 active:scale-85 transition-all duration-200 apple-spring cursor-pointer"
+            title="Sebelumnya"
+          >
+            <SkipBack size={19} className="fill-current" />
+          </button>
+
+          {/* Play / Pause Toggle (Large glyph with spring) */}
+          <button
+            onClick={onTogglePlay}
+            className="p-1 text-white hover:scale-110 active:scale-90 transition-all duration-250 apple-spring cursor-pointer"
+            title={isPlaying ? 'Jeda' : 'Putar'}
+          >
+            {isPlaying ? (
+              <Pause size={30} className="fill-current" />
+            ) : (
+              <Play size={30} className="fill-current ml-0.5" />
+            )}
+          </button>
+
+          {/* Next Track */}
+          <button
+            onClick={onNext}
+            className="p-1.5 text-white/90 hover:text-white hover:scale-110 active:scale-85 transition-all duration-200 apple-spring cursor-pointer"
+            title="Berikutnya"
+          >
+            <SkipForward size={19} className="fill-current" />
+          </button>
+
+          {/* Shuffle Toggle */}
+          <button
+            onClick={onToggleShuffle}
+            className={`p-1.5 hover:scale-110 active:scale-85 transition-all duration-200 apple-spring cursor-pointer ${
+              isShuffle ? 'text-white' : 'text-white/40 hover:text-white'
+            }`}
+            title={isShuffle ? 'Acak Aktif' : 'Acak Nonaktif'}
+          >
+            <Shuffle size={18} />
+          </button>
         </div>
       </div>
     </aside>

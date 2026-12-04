@@ -22,6 +22,7 @@ export interface Track {
   isrc?: string;
   resolvedYtUrl?: string;
   playedAt?: number;
+  isUserQueued?: boolean;
 }
 
 export interface SpotifyProfile {
@@ -128,6 +129,7 @@ export interface YTMusicTopResult {
   videoId?: string;
   browseId?: string;
   url?: string;
+  duration?: number;
 }
 
 export interface YTMusicSearchCategorized {
@@ -189,7 +191,12 @@ export interface CrossfadeSettings {
   duration: number; // in seconds (0 - 12)
 }
 
+export type DesktopAudioProfile = 'pure_direct' | 'studio_clarity' | 'spatial_wide';
+export type StreamQualityPreference = 'high_opus' | 'compatible_m4a';
+export type LyricsRomanizeMode = 'sub' | 'replace';
+
 export interface AppSettings {
+  theme?: 'dark' | 'light';
   dynamicLighting: {
     enabled: boolean;
     intensity: 'subtle' | 'medium' | 'vibrant';
@@ -198,6 +205,13 @@ export interface AppSettings {
     preferStudioAudio: boolean;
     crossfadeDuration: number;
     crossfadeEnabled: boolean;
+    audioProfile?: DesktopAudioProfile;
+    antiClippingLimiter?: boolean;
+    streamQuality?: StreamQualityPreference;
+  };
+  lyrics?: {
+    romanize: boolean;
+    romanizeMode: LyricsRomanizeMode;
   };
   storage: {
     autoBackupPlaylists: boolean;

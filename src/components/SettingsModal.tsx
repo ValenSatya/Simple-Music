@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AppSettings, UserProfile } from '../types/music';
+import { AppSettings, DesktopAudioProfile, LyricsRomanizeMode, StreamQualityPreference, UserProfile } from '../types/music';
 import {
   X,
   Sparkles,
@@ -9,7 +9,12 @@ import {
   FolderOpen,
   Trash2,
   Volume2,
+  Smartphone,
+  QrCode,
+  Sun,
+  Moon,
 } from 'lucide-react';
+import { SyncQrModal } from './SyncQrModal';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -20,6 +25,13 @@ interface SettingsModalProps {
   onOpenAuthModal: () => void;
   onOpenEqualizer: () => void;
   previewColors?: { primary: string; secondary: string };
+  audioSampleRate?: number;
+  activeStreamInfo?: {
+    formatId: string;
+    acodec: string;
+    abr: number;
+    asr: number;
+  } | null;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -31,11 +43,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onOpenAuthModal,
   onOpenEqualizer,
   previewColors,
+  audioSampleRate = 48000,
+  activeStreamInfo,
 }) => {
   const [activeTab, setActiveTab] = useState<'visual' | 'audio' | 'account' | 'storage' | 'about'>('visual');
   const [cleanCacheNotice, setCleanCacheNotice] = useState(false);
+  const [isSyncQrOpen, setIsSyncQrOpen] = useState(false);
 
   if (!isOpen) return null;
+
+  const handleThemeChange = (theme: 'dark' | 'light') => {
+    onUpdateSettings({
+      ...settings,
+      theme,
+    });
+  };
 
   const handleToggleDynamicLight = (enabled: boolean) => {
     onUpdateSettings({
@@ -74,6 +96,56 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       audio: {
         ...settings.audio,
         preferStudioAudio: prefer,
+      },
+    });
+  };
+
+  const handleAudioProfileChange = (audioProfile: DesktopAudioProfile) => {
+    onUpdateSettings({
+      ...settings,
+      audio: {
+        ...settings.audio,
+        audioProfile,
+      },
+    });
+  };
+
+  const handleStreamQualityChange = (streamQuality: StreamQualityPreference) => {
+    onUpdateSettings({
+      ...settings,
+      audio: {
+        ...settings.audio,
+        streamQuality,
+      },
+    });
+  };
+
+  const handleLimiterToggle = (enabled: boolean) => {
+    onUpdateSettings({
+      ...settings,
+      audio: {
+        ...settings.audio,
+        antiClippingLimiter: enabled,
+      },
+    });
+  };
+
+  const handleRomanizeToggle = (romanize: boolean) => {
+    onUpdateSettings({
+      ...settings,
+      lyrics: {
+        romanize,
+        romanizeMode: settings.lyrics?.romanizeMode || 'sub',
+      },
+    });
+  };
+
+  const handleRomanizeModeChange = (romanizeMode: LyricsRomanizeMode) => {
+    onUpdateSettings({
+      ...settings,
+      lyrics: {
+        romanize: settings.lyrics?.romanize ?? true,
+        romanizeMode,
       },
     });
   };
@@ -122,7 +194,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }`}
             >
               <Sparkles size={16} className={activeTab === 'visual' ? 'text-[#F4F4F0]' : ''} />
-              <span>Dynamic Light</span>
+              <span>Tampilan & Lirik</span>
             </button>
 
             <button
@@ -176,10 +248,58 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
           {/* Right Content Tab */}
           <div className="flex-1 p-6 overflow-y-auto space-y-6">
-            {/* TAB 1: DYNAMIC LIGHT */}
+            {/* TAB 1: VISUAL & THEME */}
             {activeTab === 'visual' && (
               <div className="space-y-6">
+                {/* Theme Selector */}
                 <div>
+                  <h4 className="text-sm font-semibold text-[#F4F4F0] mb-1">Tema Tampilan</h4>
+                  <p className="text-xs text-[#8D8D93]">
+                    Pilih skema visual aplikasi Simple Music sesuai kenyamanan mata Anda.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  {[
+                    {
+                      id: 'dark' as const,
+                      label: 'Mode Gelap (OLED Black)',
+                      desc: 'Monokrom pekat hemat daya & nyaman di mata',
+                      icon: Moon,
+                    },
+                    {
+                      id: 'light' as const,
+                      label: 'Mode Terang (Snow Light)',
+                      desc: 'Tampilan bersih, cerah & minimalis monokrom',
+                      icon: Sun,
+                    },
+                  ].map((item) => {
+                    const isSelected = (settings.theme || 'dark') === item.id;
+                    const IconComp = item.icon;
+                    return (
+                      <button
+                        key={item.id}
+                        onClick={() => handleThemeChange(item.id)}
+                        className={`p-3.5 rounded-[10px] text-left transition-all cursor-pointer ${
+                          isSelected
+                            ? 'bg-[#34343A] text-[#F4F4F0] shadow-sm'
+                            : 'bg-[#1F1F23] text-[#8D8D93] hover:text-[#F4F4F0] hover:bg-[#28282E]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 mb-1">
+                          <IconComp
+                            size={15}
+                            className={isSelected ? 'text-[#F4F4F0]' : 'text-[#8D8D93]'}
+                          />
+                          <p className="text-xs font-semibold text-[#F4F4F0]">{item.label}</p>
+                        </div>
+                        <p className="text-[10px] text-[#8D8D93] leading-tight">{item.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="pt-2">
                   <h4 className="text-sm font-semibold text-[#F4F4F0] mb-1">Dynamic Light (Aura Glow)</h4>
                   <p className="text-xs text-[#8D8D93]">
                     Pendaran atmosferik halus di latar belakang aplikasi yang otomatis beradaptasi dengan warna cover album lagu aktif.
@@ -252,6 +372,65 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </span>
                   </div>
                 </div>
+
+                {/* Romanisasi Lirik Multi-Bahasa */}
+                <div className="pt-2">
+                  <h4 className="text-sm font-semibold text-[#F4F4F0] mb-1">Romanisasi Lirik</h4>
+                  <p className="text-xs text-[#8D8D93]">
+                    Konversi otomatis lirik non-Latin (Jepang, Korea, Mandarin, Rusia, dan lainnya) ke huruf Latin/Romaji agar mudah dibaca dan dinyanyikan.
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-between p-4 rounded-[10px] bg-[#1F1F23]">
+                  <div>
+                    <p className="text-xs font-semibold text-[#F4F4F0]">Aktifkan Romanisasi Otomatis</p>
+                    <p className="text-[11px] text-[#8D8D93] mt-0.5">
+                      Menampilkan pelafalan Latin secara otomatis saat lagu berbahasa asing diputar.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => handleRomanizeToggle(!(settings.lyrics?.romanize ?? true))}
+                    className={`w-10 h-[22px] rounded-[4px] transition-colors relative cursor-pointer ${
+                      (settings.lyrics?.romanize ?? true) ? 'bg-[#F4F4F0]' : 'bg-[#34343A]'
+                    }`}
+                  >
+                    <div
+                      className={`w-4 h-4 rounded-[2px] transition-transform absolute top-[3px] ${
+                        (settings.lyrics?.romanize ?? true)
+                          ? 'left-[21px] bg-[#0B0B0C]'
+                          : 'left-[3px] bg-[#8D8D93]'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="p-4 rounded-[10px] bg-[#1F1F23] space-y-2.5">
+                  <p className="text-xs font-semibold text-[#F4F4F0]">Mode Tampilan Romanisasi</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {([
+                      { id: 'sub', label: 'Subtitel (Asli + Latin)' },
+                      { id: 'replace', label: 'Hanya Teks Latin / Romaji' },
+                    ] as const).map((item) => {
+                      const activeMode = settings.lyrics?.romanizeMode || 'sub';
+                      const isActive = activeMode === item.id;
+                      const isDisabled = !(settings.lyrics?.romanize ?? true);
+                      return (
+                        <button
+                          key={item.id}
+                          disabled={isDisabled}
+                          onClick={() => handleRomanizeModeChange(item.id)}
+                          className={`py-2 px-3 rounded-[8px] text-xs font-medium transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                            isActive
+                              ? 'bg-[#F4F4F0] text-[#0B0B0C] font-semibold'
+                              : 'bg-[#34343A] text-[#8D8D93] hover:text-[#F4F4F0]'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -259,10 +438,109 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {activeTab === 'audio' && (
               <div className="space-y-6">
                 <div>
-                  <h4 className="text-sm font-semibold text-[#F4F4F0] mb-1">Audio & Transisi</h4>
+                  <h4 className="text-sm font-semibold text-[#F4F4F0] mb-1">Audio & Pemrosesan Desktop</h4>
                   <p className="text-xs text-[#8D8D93]">
-                    Pengaturan pemutaran audio berkecepatan tinggi dengan resolusi 48kHz.
+                    Output perangkat aktif: {(audioSampleRate / 1000).toFixed(1).replace(/\.0$/, '')} kHz
+                    {activeStreamInfo
+                      ? ` • Stream aktif: ${activeStreamInfo.acodec.toUpperCase()} ${Math.round(activeStreamInfo.asr / 1000)} kHz (${activeStreamInfo.abr} kbps)`
+                      : ''}
                   </p>
+                </div>
+
+                {/* Desktop Acoustic Profile */}
+                <div className="p-4 rounded-[10px] bg-[#1F1F23] space-y-3">
+                  <div>
+                    <p className="text-xs font-semibold text-[#F4F4F0]">Profil Akustik Desktop</p>
+                    <p className="text-[11px] text-[#8D8D93] mt-0.5">
+                      Pemrosesan DSP presisi untuk menjernihkan vokal, mengurangi dengung frekuensi rendah, atau memperluas panggung stereo.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    {([
+                      { id: 'pure_direct', label: 'Pure Direct', desc: 'Netral tanpa pewarnaan' },
+                      { id: 'studio_clarity', label: 'Studio Clarity', desc: 'Detail & vokal jernih' },
+                      { id: 'spatial_wide', label: 'Wide Stage', desc: 'Panggung stereo luas' },
+                    ] as const).map((item) => {
+                      const activeProfile = settings.audio.audioProfile || 'studio_clarity';
+                      const isActive = activeProfile === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          onClick={() => handleAudioProfileChange(item.id)}
+                          className={`p-2.5 rounded-[8px] text-left transition-all cursor-pointer ${
+                            isActive
+                              ? 'bg-[#F4F4F0] text-[#0B0B0C]'
+                              : 'bg-[#34343A] text-[#F4F4F0] hover:bg-[#3f3f46]'
+                          }`}
+                        >
+                          <p className="text-xs font-semibold leading-tight">{item.label}</p>
+                          <p
+                            className={`text-[10px] mt-1 leading-tight ${
+                              isActive ? 'text-[#0B0B0C]/75' : 'text-[#8D8D93]'
+                            }`}
+                          >
+                            {item.desc}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Streaming Codec Quality */}
+                <div className="p-4 rounded-[10px] bg-[#1F1F23] space-y-3">
+                  <div>
+                    <p className="text-xs font-semibold text-[#F4F4F0]">Codec & Kualitas Stream</p>
+                    <p className="text-[11px] text-[#8D8D93] mt-0.5">
+                      Opus 48 kHz menghadirkan rentang frekuensi penuh dan respon transien lebih bersih dibanding 22 kHz / AAC standar.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 pt-1">
+                    {([
+                      { id: 'high_opus', label: 'Opus 48 kHz (Resolusi Tinggi)' },
+                      { id: 'compatible_m4a', label: 'AAC M4A (Kompatibel)' },
+                    ] as const).map((item) => {
+                      const activeQuality = settings.audio.streamQuality || 'high_opus';
+                      const isActive = activeQuality === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          onClick={() => handleStreamQualityChange(item.id)}
+                          className={`py-2 px-3 rounded-[8px] text-xs font-medium transition-all cursor-pointer ${
+                            isActive
+                              ? 'bg-[#F4F4F0] text-[#0B0B0C] font-semibold'
+                              : 'bg-[#34343A] text-[#8D8D93] hover:text-[#F4F4F0]'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Anti-Clipping Safety Limiter */}
+                <div className="flex items-center justify-between p-4 rounded-[10px] bg-[#1F1F23]">
+                  <div>
+                    <p className="text-xs font-semibold text-[#F4F4F0]">Anti-Clipping Safety Limiter</p>
+                    <p className="text-[11px] text-[#8D8D93] mt-0.5">
+                      Mencegah pecah dan distorsi digital saat penguatan bass atau treble di Equalizer aktif.
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => handleLimiterToggle(!(settings.audio.antiClippingLimiter ?? true))}
+                    className={`w-10 h-[22px] rounded-[4px] transition-colors relative cursor-pointer ${
+                      (settings.audio.antiClippingLimiter ?? true) ? 'bg-[#F4F4F0]' : 'bg-[#34343A]'
+                    }`}
+                  >
+                    <div
+                      className={`w-4 h-4 rounded-[2px] transition-transform absolute top-[3px] ${
+                        (settings.audio.antiClippingLimiter ?? true)
+                          ? 'left-[21px] bg-[#0B0B0C]'
+                          : 'left-[3px] bg-[#8D8D93]'
+                      }`}
+                    />
+                  </button>
                 </div>
 
                 {/* Crossfade Slider */}
@@ -398,6 +676,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </button>
                   </div>
                 )}
+
+                {/* Mobile App Sync with QR Code */}
+                <div className="p-4 rounded-[10px] bg-[#1F1F23] space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-[6px] bg-[#34343A] flex items-center justify-center text-[#F4F4F0]">
+                        <Smartphone size={16} />
+                      </div>
+                      <div>
+                        <h5 className="text-xs font-semibold text-[#F4F4F0]">Sinkronkan dengan Ponsel</h5>
+                        <p className="text-[11px] text-[#8D8D93]">Sambungkan Simple Music Mobile via QR Code</p>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-[#8D8D93] leading-relaxed">
+                    Pindai QR Code dari aplikasi ponsel Anda untuk menyamakan akun, daftar putar, dan kendali pemutaran lagu secara instan tanpa mengetik alamat IP.
+                  </p>
+                  <button
+                    onClick={() => setIsSyncQrOpen(true)}
+                    className="w-full py-2.5 rounded-[8px] bg-[#F4F4F0] hover:brightness-95 text-[#0B0B0C] text-xs font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+                  >
+                    <QrCode size={15} />
+                    <span>Tampilkan QR Code Sinkronisasi</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -470,7 +773,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
                 <div>
-                  <h4 className="text-base font-semibold text-[#F4F4F0]">AuraAudio</h4>
+                  <h4 className="text-base font-semibold text-[#F4F4F0]">Simple Music</h4>
                   <p className="text-xs text-[#8D8D93] mt-0.5">Versi 1.0.0 • High-Fidelity 48kHz Engine</p>
                 </div>
                 <p className="text-xs text-[#8D8D93] max-w-sm mx-auto leading-relaxed">
@@ -484,6 +787,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Sync QR Modal */}
+      <SyncQrModal isOpen={isSyncQrOpen} onClose={() => setIsSyncQrOpen(false)} />
     </div>
   );
 };

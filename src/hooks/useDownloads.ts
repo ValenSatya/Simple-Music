@@ -134,9 +134,20 @@ export function useDownloads(
     async (tracks: Track[]) => {
       if (!window.electronAPI?.downloadBatch) return;
       const validTracks = tracks.filter(
-        (t) => !t.isOffline && t.sourceType !== 'local' && (Boolean(t.url) || Boolean(t.title))
+        (t) => !t.isOffline && t.downloadStatus !== 'completed' && t.sourceType !== 'local' && (Boolean(t.url) || Boolean(t.title))
       );
       if (validTracks.length === 0) return;
+
+      validTracks.forEach((t) => {
+        setDownloadingIds((prev) => new Set(prev).add(t.id));
+        if (onTrackUpdated) {
+          onTrackUpdated({
+            ...t,
+            downloadStatus: 'downloading',
+            downloadProgress: 0,
+          });
+        }
+      });
 
       try {
         const initialStatus = await window.electronAPI.downloadBatch(
@@ -155,7 +166,7 @@ export function useDownloads(
         console.error('Batch download start failed:', err);
       }
     },
-    []
+    [onTrackUpdated]
   );
 
   const cancelBatchDownload = useCallback(async () => {

@@ -1,5 +1,5 @@
 import { useRef, useState, useEffect, useCallback } from 'react';
-import { EQBandConfig, EQPreset, CrossfadeSettings } from '../types/music';
+import { EQBandConfig, EQPreset, CrossfadeSettings, DesktopAudioProfile } from '../types/music';
 
 export const DEFAULT_BANDS: EQBandConfig[] = [
   { frequency: 60, gain: 0, type: 'lowshelf', label: '60Hz', description: 'Sub-bass' },
@@ -83,7 +83,19 @@ export function useAudioEngine(options?: {
   const sourceNodeBRef = useRef<MediaElementAudioSourceNode | null>(null);
   const deckGainARef = useRef<GainNode | null>(null);
   const deckGainBRef = useRef<GainNode | null>(null);
+  const profileFiltersRef = useRef<{
+    low: BiquadFilterNode;
+    mud: BiquadFilterNode;
+    air: BiquadFilterNode;
+  } | null>(null);
+  const stereoMatrixRef = useRef<{
+    directL: GainNode;
+    directR: GainNode;
+    crossLR: GainNode;
+    crossRL: GainNode;
+  } | null>(null);
   const filtersRef = useRef<BiquadFilterNode[]>([]);
+  const limiterRef = useRef<DynamicsCompressorNode | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const masterGainRef = useRef<GainNode | null>(null);
 
@@ -108,6 +120,95 @@ export function useAudioEngine(options?: {
   const [bands, setBands] = useState<EQBandConfig[]>(DEFAULT_BANDS);
   const [currentPreset, setCurrentPreset] = useState<string>('flat');
   const [isAudioReady, setIsAudioReady] = useState(false);
+  const [audioSampleRate, setAudioSampleRate] = useState<number>(48000);
+  const [audioProfile, setAudioProfileState] = useState<DesktopAudioProfile>(() => {
+    try {
+      const raw = localStorage.getItem('aura_app_settings');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed?.audio?.audioProfile) return parsed.audio.audioProfile;
+      }
+    } catch {}
+    return 'studio_clarity';
+  });
+  const audioProfileRef = useRef<DesktopAudioProfile>(audioProfile);
+
+  const [antiClippingEnabled, setAntiClippingEnabledState] = useState<boolean>(() => {
+    try {
+      const raw = localStorage.getItem('aura_app_settings');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed?.audio?.antiClippingLimiter === 'boolean') {
+          return parsed.audio.antiClippingLimiter;
+        }
+      }
+    } catch {}
+    return true;
+  });
+  const antiClippingRef = useRef<boolean>(antiClippingEnabled);
+
+  const applyDspProfileToNodes = useCallback((profile: DesktopAudioProfile, limiterOn: boolean) => {
+    const ctx = audioContextRef.current;
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const pf = profileFiltersRef.current;
+    if (pf) {
+      const targetGains =
+        profile === 'studio_clarity'
+          ? { low: 1.2, mud: -1.2, air: 1.8 }
+          : profile === 'spatial_wide'
+          ? { low: 0.8, mud: -0.8, air: 1.5 }
+          : { low: 0, mud: 0, air: 0 };
+
+      pf.low.gain.setTargetAtTime(targetGains.low, now, 0.025);
+      pf.mud.gain.setTargetAtTime(targetGains.mud, now, 0.025);
+      pf.air.gain.setTargetAtTime(targetGains.air, now, 0.025);
+    }
+
+    const sm = stereoMatrixRef.current;
+    if (sm) {
+      const w = profile === 'spatial_wide' ? 0.12 : 0;
+      const direct = 1 + w;
+      const cross = -w;
+      sm.directL.gain.setTargetAtTime(direct, now, 0.025);
+      sm.directR.gain.setTargetAtTime(direct, now, 0.025);
+      sm.crossLR.gain.setTargetAtTime(cross, now, 0.025);
+      sm.crossRL.gain.setTargetAtTime(cross, now, 0.025);
+    }
+
+    const lim = limiterRef.current;
+    if (lim) {
+      if (limiterOn) {
+        lim.threshold.setTargetAtTime(-1.0, now, 0.02);
+        lim.knee.setTargetAtTime(2.0, now, 0.02);
+        lim.ratio.setTargetAtTime(20, now, 0.02);
+        lim.attack.setTargetAtTime(0.002, now, 0.02);
+        lim.release.setTargetAtTime(0.08, now, 0.02);
+      } else {
+        lim.threshold.setTargetAtTime(0, now, 0.02);
+        lim.ratio.setTargetAtTime(1, now, 0.02);
+      }
+    }
+  }, []);
+
+  const setAudioProfile = useCallback(
+    (profile: DesktopAudioProfile) => {
+      audioProfileRef.current = profile;
+      setAudioProfileState(profile);
+      applyDspProfileToNodes(profile, antiClippingRef.current);
+    },
+    [applyDspProfileToNodes]
+  );
+
+  const setAntiClippingEnabled = useCallback(
+    (enabled: boolean) => {
+      antiClippingRef.current = enabled;
+      setAntiClippingEnabledState(enabled);
+      applyDspProfileToNodes(audioProfileRef.current, enabled);
+    },
+    [applyDspProfileToNodes]
+  );
 
   // Crossfade settings state with persistent localStorage
   const [crossfadeSettings, setCrossfadeSettingsState] = useState<CrossfadeSettings>(loadSavedCrossfade);
@@ -127,11 +228,59 @@ export function useAudioEngine(options?: {
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       if (!audioContextRef.current) {
-        audioContextRef.current = new AudioCtx();
+        audioContextRef.current = new AudioCtx({ latencyHint: 'playback' });
+        setAudioSampleRate(audioContextRef.current.sampleRate || 48000);
       }
       const ctx = audioContextRef.current;
 
-      // Create Filters if not created
+      // Create Desktop Acoustic Profile stage (subtle shaping + Mid-Side Stereo Matrix)
+      if (!profileFiltersRef.current) {
+        const low = ctx.createBiquadFilter();
+        low.type = 'lowshelf';
+        low.frequency.value = 65;
+        low.channelCount = 2;
+        low.channelCountMode = 'explicit';
+        low.channelInterpretation = 'speakers';
+
+        const mud = ctx.createBiquadFilter();
+        mud.type = 'peaking';
+        mud.frequency.value = 280;
+        mud.Q.value = 1.1;
+
+        const air = ctx.createBiquadFilter();
+        air.type = 'highshelf';
+        air.frequency.value = 11500;
+
+        low.connect(mud);
+        mud.connect(air);
+        profileFiltersRef.current = { low, mud, air };
+      }
+
+      if (!stereoMatrixRef.current) {
+        const splitter = ctx.createChannelSplitter(2);
+        const merger = ctx.createChannelMerger(2);
+        const directL = ctx.createGain();
+        const directR = ctx.createGain();
+        const crossLR = ctx.createGain();
+        const crossRL = ctx.createGain();
+
+        profileFiltersRef.current.air.connect(splitter);
+        splitter.connect(directL, 0);
+        splitter.connect(crossRL, 1);
+        splitter.connect(directR, 1);
+        splitter.connect(crossLR, 0);
+
+        directL.connect(merger, 0, 0);
+        crossRL.connect(merger, 0, 0);
+        directR.connect(merger, 0, 1);
+        crossLR.connect(merger, 0, 1);
+
+        stereoMatrixRef.current = { directL, directR, crossLR, crossRL };
+        // Keep merger reference on firstFilter connection below
+        (stereoMatrixRef.current as any)._merger = merger;
+      }
+
+      // Create 8-band EQ Filters if not created
       if (filtersRef.current.length === 0) {
         filtersRef.current = bands.map((band) => {
           const filter = ctx.createBiquadFilter();
@@ -141,6 +290,12 @@ export function useAudioEngine(options?: {
           filter.Q.value = 1.4;
           return filter;
         });
+      }
+
+      // Create transparent brickwall anti-clipping limiter
+      if (!limiterRef.current) {
+        const limiter = ctx.createDynamicsCompressor();
+        limiterRef.current = limiter;
       }
 
       // Create AnalyserNode if not created
@@ -157,18 +312,24 @@ export function useAudioEngine(options?: {
         masterGain.gain.value = isMuted ? 0 : volume;
         masterGainRef.current = masterGain;
 
-        // Chain filters -> Analyser -> Master Gain -> Destination
+        const matrixMerger: ChannelMergerNode = (stereoMatrixRef.current as any)._merger;
+        matrixMerger.connect(filtersRef.current[0]);
+
+        // Chain EQ filters -> Safety Limiter -> Analyser -> Master Gain -> Destination
         let lastNode: AudioNode = filtersRef.current[0];
         for (let i = 1; i < filtersRef.current.length; i++) {
           lastNode.connect(filtersRef.current[i]);
           lastNode = filtersRef.current[i];
         }
-        lastNode.connect(analyserRef.current);
+        lastNode.connect(limiterRef.current!);
+        limiterRef.current!.connect(analyserRef.current);
         analyserRef.current.connect(masterGain);
         masterGain.connect(ctx.destination);
       }
 
-      const firstFilter = filtersRef.current[0];
+      applyDspProfileToNodes(audioProfileRef.current, antiClippingRef.current);
+
+      const entryNode = profileFiltersRef.current.low;
 
       // Connect Deck A
       if (audioRefA.current && !sourceNodeARef.current) {
@@ -178,7 +339,7 @@ export function useAudioEngine(options?: {
         gainA.gain.value = activeDeckRef.current === 'A' ? 1 : 0;
         deckGainARef.current = gainA;
         sourceA.connect(gainA);
-        gainA.connect(firstFilter);
+        gainA.connect(entryNode);
       }
 
       // Connect Deck B
@@ -189,14 +350,14 @@ export function useAudioEngine(options?: {
         gainB.gain.value = activeDeckRef.current === 'B' ? 1 : 0;
         deckGainBRef.current = gainB;
         sourceB.connect(gainB);
-        gainB.connect(firstFilter);
+        gainB.connect(entryNode);
       }
 
       setIsAudioReady(true);
     } catch (e) {
       console.warn('AudioContext initialization notice:', e);
     }
-  }, [bands, isMuted, volume]);
+  }, [bands, isMuted, volume, applyDspProfileToNodes]);
 
   // Helper to get active & standby audio elements
   const getActiveAudio = useCallback(() => {
@@ -721,5 +882,10 @@ export function useAudioEngine(options?: {
     loadSource,
     preloadStandbySource,
     initAudioContext,
+    audioProfile,
+    setAudioProfile,
+    antiClippingEnabled,
+    setAntiClippingEnabled,
+    audioSampleRate,
   };
 }

@@ -48,16 +48,16 @@ export const QueueDrawer: React.FC<QueueDrawerProps> = ({
   const previousTracks = currentIdx > 0 ? tracks.slice(0, currentIdx) : [];
 
   return (
-    <div className="fixed inset-y-0 right-0 z-40 w-[360px] max-w-[90vw] bg-[#17171A] shadow-2xl flex flex-col transition-all duration-300 animate-in slide-in-from-right font-['Sora']">
+    <div className="fixed inset-y-0 right-0 z-40 w-[360px] max-w-[90vw] bg-[#141416] shadow-2xl flex flex-col transition-all duration-300 animate-in slide-in-from-right font-sans">
       {/* Header */}
       <div className="p-4 px-5 flex items-center justify-between">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-[8px] bg-[#1F1F23] text-[#F4F4F0] flex items-center justify-center">
+          <div className="w-8 h-8 rounded-[8px] bg-[#18181B] text-white flex items-center justify-center">
             <ListMusic size={16} />
           </div>
           <div>
-            <h2 className="text-xs font-semibold text-[#F4F4F0] tracking-tight uppercase">Antrean</h2>
-            <p className="text-[10px] text-[#8D8D93] font-['JetBrains_Mono']">
+            <h2 className="text-xs font-semibold text-white tracking-tight uppercase">Antrean</h2>
+            <p className="text-[10px] text-[#8E8E93] font-mono">
               {tracks.length} lagu di antrean
             </p>
           </div>
@@ -67,7 +67,7 @@ export const QueueDrawer: React.FC<QueueDrawerProps> = ({
           {tracks.length > 0 && (
             <button
               onClick={onClearQueue}
-              className="p-2 text-[#8D8D93] hover:text-[#F4F4F0] hover:bg-[#1F1F23] rounded-[8px] transition-colors cursor-pointer"
+              className="p-2 text-[#8E8E93] hover:text-white hover:bg-[#18181B] rounded-[8px] transition-colors cursor-pointer"
               title="Kosongkan Antrean"
             >
               <Trash2 size={15} />
@@ -75,7 +75,7 @@ export const QueueDrawer: React.FC<QueueDrawerProps> = ({
           )}
           <button
             onClick={onClose}
-            className="p-2 text-[#8D8D93] hover:text-[#F4F4F0] hover:bg-[#1F1F23] rounded-[8px] transition-colors cursor-pointer"
+            className="p-2 text-[#8E8E93] hover:text-white hover:bg-[#18181B] rounded-[8px] transition-colors cursor-pointer"
             title="Tutup Antrean"
           >
             <X size={17} />
@@ -88,12 +88,12 @@ export const QueueDrawer: React.FC<QueueDrawerProps> = ({
         {/* Section 1: Now Playing */}
         {currentTrack ? (
           <div>
-            <h3 className="text-[10px] font-medium uppercase tracking-wider text-[#8D8D93] mb-2 px-1">
+            <h3 className="text-[10px] font-medium uppercase tracking-wider text-[#8E8E93] mb-2 px-1">
               Sedang Diputar
             </h3>
-            <div className="p-3.5 rounded-[10px] bg-[#1F1F23] flex items-center gap-3">
+            <div className="p-3.5 rounded-[10px] bg-[#18181B] flex items-center gap-3">
               {/* Thumbnail */}
-              <div className="relative w-12 h-12 rounded-[6px] overflow-hidden bg-[#0B0B0C] flex-shrink-0 group">
+              <div className="relative w-12 h-12 rounded-[6px] overflow-hidden bg-[#000000] flex-shrink-0 group">
                 {currentTrack.thumbnailUrl ? (
                   <img
                     src={currentTrack.thumbnailUrl}
@@ -101,16 +101,16 @@ export const QueueDrawer: React.FC<QueueDrawerProps> = ({
                     className="w-full h-full object-cover"
                   />
                 ) : (
-                  <div className="w-full h-full flex items-center justify-center text-[#8D8D93] bg-[#0B0B0C]">
+                  <div className="w-full h-full flex items-center justify-center text-[#8E8E93] bg-[#000000]">
                     <Music2 size={20} />
                   </div>
                 )}
                 {isPlaying && (
                   <div className="absolute inset-0 bg-black/60 flex items-center justify-center">
                     <div className="flex items-end gap-0.5 h-3.5">
-                      <span className="w-1 bg-[#F4F4F0] rounded-t animate-[bounce_1s_infinite_100ms] h-full" />
-                      <span className="w-1 bg-[#F4F4F0] rounded-t animate-[bounce_1s_infinite_300ms] h-2/3" />
-                      <span className="w-1 bg-[#F4F4F0] rounded-t animate-[bounce_1s_infinite_200ms] h-4/5" />
+                      <span className="w-1 bg-white rounded-t animate-[bounce_1s_infinite_100ms] h-full" />
+                      <span className="w-1 bg-white rounded-t animate-[bounce_1s_infinite_300ms] h-2/3" />
+                      <span className="w-1 bg-white rounded-t animate-[bounce_1s_infinite_200ms] h-4/5" />
                     </div>
                   </div>
                 )}
@@ -118,13 +118,13 @@ export const QueueDrawer: React.FC<QueueDrawerProps> = ({
 
               {/* Title & Artist */}
               <div className="flex-1 min-w-0">
-                <p className="text-xs font-semibold text-[#F4F4F0] truncate">{currentTrack.title}</p>
+                <p className="text-xs font-semibold text-white truncate">{currentTrack.title}</p>
                 <p className="text-[11px] text-[#8E8E93] truncate mt-0.5">{currentTrack.artist}</p>
                 <div className="flex items-center gap-2 mt-1">
-                  <span className="text-[10px] font-medium text-[#F4F4F0] flex items-center gap-1">
+                  <span className="text-[10px] font-medium text-white flex items-center gap-1">
                     <Volume2 size={11} /> Aktif
                   </span>
-                  <span className="text-[10px] text-[#8E8E93] font-['JetBrains_Mono']">
+                  <span className="text-[10px] text-[#8E8E93] font-mono tabular-nums">
                     {formatDuration(currentTrack.duration)}
                   </span>
                 </div>
@@ -142,10 +142,10 @@ export const QueueDrawer: React.FC<QueueDrawerProps> = ({
           </div>
 
           {upNextTracks.length === 0 ? (
-            <div className="text-center py-8 px-4 rounded-[10px] bg-[#1F1F23]/60">
-              <Music size={20} className="mx-auto text-[#8D8D93] mb-2" />
-              <p className="text-xs text-[#F4F4F0] font-medium">Antrean kosong</p>
-              <p className="text-[11px] text-[#8D8D93] mt-1 max-w-[200px] mx-auto">
+            <div className="text-center py-8 px-4 rounded-[10px] bg-[#18181B]/60">
+              <Music size={20} className="mx-auto text-[#8E8E93] mb-2" />
+              <p className="text-xs text-white font-medium">Antrean kosong</p>
+              <p className="text-[11px] text-[#8E8E93] mt-1 max-w-[200px] mx-auto">
                 Pilih lagu untuk menambahkannya ke antrean.
               </p>
             </div>
@@ -154,7 +154,7 @@ export const QueueDrawer: React.FC<QueueDrawerProps> = ({
               {upNextTracks.map((track, i) => (
                 <div
                   key={`${track.id}-${i}`}
-                  className="group flex items-center justify-between p-2 rounded-[8px] hover:bg-[#1F1F23] transition-all cursor-pointer"
+                  className="group flex items-center justify-between p-2 rounded-[8px] hover:bg-[#18181B] transition-all cursor-pointer"
                   onClick={() => onSelectTrack(track.id)}
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">

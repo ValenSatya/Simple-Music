@@ -66,17 +66,27 @@ export function useCustomPlaylists() {
       initialTracksOrIds: (Track | string)[] = [],
       directTracks?: Track[]
     ): CustomPlaylist => {
-      let resolvedTracks: Track[] = directTracks ? [...directTracks] : [];
-      let resolvedIds: string[] = [];
+      const resolvedTracks: Track[] = [];
+      const resolvedIds: string[] = [];
 
-      if (Array.isArray(initialTracksOrIds) && initialTracksOrIds.length > 0) {
-        if (typeof initialTracksOrIds[0] === 'object' && initialTracksOrIds[0] !== null) {
-          resolvedTracks = initialTracksOrIds as Track[];
-          resolvedIds = resolvedTracks.map((t) => t.id);
-        } else {
-          resolvedIds = initialTracksOrIds as string[];
-          if (!resolvedTracks || resolvedTracks.length === 0) {
-            resolvedTracks = [];
+      if (Array.isArray(initialTracksOrIds)) {
+        for (const item of initialTracksOrIds) {
+          if (typeof item === 'string') {
+            resolvedIds.push(item);
+          } else if (item && typeof item === 'object') {
+            resolvedTracks.push(item);
+            resolvedIds.push(item.id);
+          }
+        }
+      }
+
+      if (Array.isArray(directTracks)) {
+        for (const t of directTracks) {
+          if (!resolvedTracks.some((rt) => rt.id === t.id)) {
+            resolvedTracks.push(t);
+          }
+          if (!resolvedIds.includes(t.id)) {
+            resolvedIds.push(t.id);
           }
         }
       }
@@ -135,9 +145,9 @@ export function useCustomPlaylists() {
 
   const addTracksToPlaylist = useCallback(
     (playlistId: string, items: (Track | string)[], tracksToAdd: Track[] = []) => {
-      if (items.length === 0 && tracksToAdd.length === 0) return;
+      if ((!items || items.length === 0) && (!tracksToAdd || tracksToAdd.length === 0)) return;
 
-      const trackObjs: Track[] = [...tracksToAdd];
+      const trackObjs: Track[] = [...(tracksToAdd || [])];
       const trackIdList: string[] = [];
 
       for (const item of items) {
@@ -153,13 +163,30 @@ export function useCustomPlaylists() {
         prev.map((p) => {
           if (p.id === playlistId) {
             const existingTracks = p.tracks || [];
-            const existingUrls = new Set(existingTracks.map((t) => t.url));
-            const existingIds = new Set(p.trackIds);
+            const combinedTracks = [...existingTracks];
 
-            const filteredNewTracks = trackObjs.filter(
-              (t) => !existingIds.has(t.id) && !existingUrls.has(t.url)
-            );
-            const combinedTracks = [...existingTracks, ...filteredNewTracks];
+            for (const newT of trackObjs) {
+              const normNewId = newT.id.replace(/^yt-/, '').trim();
+              const existingIdx = combinedTracks.findIndex(
+                (et) =>
+                  et.id === newT.id ||
+                  et.id.replace(/^yt-/, '').trim() === normNewId ||
+                  (et.url && newT.url && et.url === newT.url)
+              );
+
+              if (existingIdx !== -1) {
+                combinedTracks[existingIdx] = {
+                  ...combinedTracks[existingIdx],
+                  ...newT,
+                  isOffline: combinedTracks[existingIdx].isOffline || newT.isOffline,
+                  localPath: combinedTracks[existingIdx].localPath || newT.localPath,
+                  downloadStatus: combinedTracks[existingIdx].downloadStatus || newT.downloadStatus,
+                };
+              } else {
+                combinedTracks.push(newT);
+              }
+            }
+
             const combinedIds = Array.from(
               new Set([...p.trackIds, ...trackIdList, ...combinedTracks.map((t) => t.id)])
             );
@@ -211,6 +238,33 @@ export function useCustomPlaylists() {
     );
   }, []);
 
+  const updateTrackInPlaylists = useCallback((trackId: string, updates: Partial<Track>) => {
+    setPlaylists((prev) =>
+      prev.map((p) => {
+        let hasChange = false;
+        const nextTracks = (p.tracks || []).map((t) => {
+          if (
+            t.id === trackId ||
+            (updates.url && t.url === updates.url) ||
+            (t.id.replace('yt-', '') === trackId.replace('yt-', ''))
+          ) {
+            hasChange = true;
+            return { ...t, ...updates };
+          }
+          return t;
+        });
+        if (hasChange) {
+          return {
+            ...p,
+            tracks: nextTracks,
+            updatedAt: Date.now(),
+          };
+        }
+        return p;
+      })
+    );
+  }, []);
+
   return {
     playlists,
     customPlaylists: playlists,
@@ -221,5 +275,6 @@ export function useCustomPlaylists() {
     addTracksToPlaylist,
     removeTrackFromPlaylist,
     removeTracksFromPlaylist,
+    updateTrackInPlaylists,
   };
 }

@@ -34,21 +34,21 @@ export const Equalizer: React.FC<EqualizerProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-y-0 right-0 w-[360px] max-w-[90vw] bg-[#17171A] shadow-2xl flex flex-col z-40 transition-all duration-300 font-['Sora'] select-none">
+    <div className="fixed inset-y-0 right-0 w-[360px] max-w-[90vw] bg-[#141416] shadow-2xl flex flex-col z-40 transition-all duration-300 font-sans select-none">
       {/* Header */}
       <div className="flex items-center justify-between px-6 py-4 bg-[#121214]">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-[8px] bg-[#1F1F23] text-[#F4F4F0] flex items-center justify-center">
+          <div className="w-8 h-8 rounded-[8px] bg-[#18181B] text-white flex items-center justify-center">
             <Sliders size={17} />
           </div>
           <div>
-            <h2 className="text-xs font-semibold text-[#F4F4F0] uppercase tracking-tight">8-Band Equalizer</h2>
-            <p className="text-[10px] text-[#8D8D93]">Penyetelan Audio Presisi</p>
+            <h2 className="text-xs font-semibold text-white uppercase tracking-tight">8-Band Equalizer</h2>
+            <p className="text-[10px] text-[#8E8E93]">Penyetelan Audio Presisi</p>
           </div>
         </div>
         <button
           onClick={onClose}
-          className="p-2 rounded-[8px] text-[#8D8D93] hover:text-[#F4F4F0] hover:bg-[#1F1F23] transition-colors cursor-pointer"
+          className="p-2 rounded-[8px] text-[#8E8E93] hover:text-white hover:bg-[#18181B] transition-colors cursor-pointer"
           title="Tutup Equalizer"
         >
           <X size={17} />
@@ -56,16 +56,16 @@ export const Equalizer: React.FC<EqualizerProps> = ({
       </div>
 
       {/* Visualizer Header Widget */}
-      <div className="mx-6 mt-4 p-4 rounded-[8px] bg-[#1F1F23]">
+      <div className="mx-6 mt-4 p-4 rounded-[8px] bg-[#18181B]">
         <div className="flex items-center justify-between mb-2">
-          <span className="text-xs font-medium text-[#8D8D93] flex items-center gap-1.5">
-            <Volume2 size={13} className="text-[#8D8D93]" /> Spektrum Frekuensi
+          <span className="text-xs font-medium text-[#8E8E93] flex items-center gap-1.5">
+            <Volume2 size={13} className="text-[#8E8E93]" /> Spektrum Frekuensi
           </span>
-          <span className="text-[9px] uppercase tracking-wider px-2 py-0.5 rounded-[4px] bg-[#34343A] text-[#8D8D93] font-['JetBrains_Mono']">
+          <span className="text-[9px] uppercase tracking-wider px-2 py-0.5 rounded-[4px] bg-[#242428] text-[#8E8E93] font-mono">
             60 FPS
           </span>
         </div>
-        <div className="h-16 rounded-[6px] bg-[#0B0B0C] p-2 flex items-center">
+        <div className="h-16 rounded-[6px] bg-[#000000] p-2 flex items-center">
           <Visualizer analyserNode={analyserNode} isPlaying={isPlaying} barCount={36} height={48} />
         </div>
       </div>
@@ -73,13 +73,13 @@ export const Equalizer: React.FC<EqualizerProps> = ({
       {/* Preset & Reset Row */}
       <div className="px-6 py-3 flex items-center justify-between gap-3">
         <div className="flex-1">
-          <label className="text-[10px] font-medium uppercase tracking-wider text-[#8D8D93] block mb-1">
+          <label className="text-[10px] font-medium uppercase tracking-wider text-[#8E8E93] block mb-1">
             Preset EQ
           </label>
           <select
             value={currentPreset}
             onChange={(e) => onPresetSelect(e.target.value)}
-            className="w-full bg-[#1F1F23] text-xs text-[#F4F4F0] rounded-[8px] px-3 py-2 focus:outline-none cursor-pointer"
+            className="w-full bg-[#18181B] text-xs text-white rounded-[8px] px-3 py-2 focus:outline-none cursor-pointer"
           >
             {EQ_PRESETS.map((p: EQPreset) => (
               <option key={p.id} value={p.id}>
@@ -96,7 +96,7 @@ export const Equalizer: React.FC<EqualizerProps> = ({
           </label>
           <button
             onClick={onReset}
-            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#1F1F23] hover:bg-[#34343A] text-[#8D8D93] hover:text-[#F4F4F0] rounded-[8px] text-xs font-medium transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-2 bg-[#18181B] hover:bg-[#242428] text-[#8E8E93] hover:text-white rounded-[8px] text-xs font-medium transition-colors cursor-pointer"
             title="Reset semua band ke 0 dB"
           >
             <RotateCcw size={13} />

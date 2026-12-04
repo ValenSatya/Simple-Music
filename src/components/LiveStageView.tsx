@@ -121,7 +121,7 @@ export const LiveStageView: React.FC<LiveStageViewProps> = ({
   }, [analyserNode, isPlaying]);
 
   return (
-    <div className="h-full w-full overflow-y-auto select-none p-8 pb-32 flex flex-col justify-between font-['Sora']">
+    <div className="h-full w-full overflow-y-auto select-none px-8 pt-6 pb-36 flex flex-col justify-between font-['Sora']">
       {/* Top Stage Header */}
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">

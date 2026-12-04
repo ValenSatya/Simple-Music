@@ -113,7 +113,7 @@ export const LibraryGridView: React.FC<LibraryGridViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-transparent overflow-y-auto select-none p-8 font-['Sora']">
+    <div className="flex-1 flex flex-col h-full bg-transparent overflow-y-auto select-none px-8 pt-6 pb-36 font-['Sora']">
       {/* 1. Header Pustaka */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8 flex-shrink-0">
         <div>
@@ -132,10 +132,10 @@ export const LibraryGridView: React.FC<LibraryGridViewProps> = ({
         <div className="flex items-center gap-2.5 flex-shrink-0">
           <button
             onClick={() => onOpenImportModal('playlist')}
-            className="h-9 px-4 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 hover:text-white text-xs font-medium flex items-center gap-2 border border-white/[0.08] transition-colors cursor-pointer"
+            className="h-9 px-4 rounded-xl bg-[#18181B] hover:bg-[#242428] text-[#8E8E93] hover:text-white text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer"
             title="Impor file playlist M3U atau CSV"
           >
-            <FileSpreadsheet size={14} className="text-zinc-400" />
+            <FileSpreadsheet size={14} className="text-[#8E8E93]" />
             <span>Impor M3U / CSV</span>
           </button>
 
@@ -155,8 +155,8 @@ export const LibraryGridView: React.FC<LibraryGridViewProps> = ({
           onClick={() => setFilterTab('all')}
           className={`h-8 px-3.5 rounded-full text-xs transition-all cursor-pointer ${
             filterTab === 'all'
-              ? 'bg-white/10 text-white font-semibold border border-white/10 shadow-sm'
-              : 'bg-transparent text-zinc-400 hover:text-white hover:bg-white/5'
+              ? 'bg-white text-black font-semibold shadow-sm'
+              : 'bg-[#18181B] text-[#8E8E93] hover:text-white hover:bg-[#242428]'
           }`}
         >
           Semua ({1 + (offlineTracks.length > 0 ? 1 : 0) + customPlaylists.length})
@@ -166,8 +166,8 @@ export const LibraryGridView: React.FC<LibraryGridViewProps> = ({
           onClick={() => setFilterTab('custom')}
           className={`h-8 px-3.5 rounded-full text-xs transition-all cursor-pointer ${
             filterTab === 'custom'
-              ? 'bg-white/10 text-white font-semibold border border-white/10 shadow-sm'
-              : 'bg-transparent text-zinc-400 hover:text-white hover:bg-white/5'
+              ? 'bg-white text-black font-semibold shadow-sm'
+              : 'bg-[#18181B] text-[#8E8E93] hover:text-white hover:bg-[#242428]'
           }`}
         >
           Playlist Kustom ({customPlaylists.length})
@@ -177,8 +177,8 @@ export const LibraryGridView: React.FC<LibraryGridViewProps> = ({
           onClick={() => setFilterTab('offline')}
           className={`h-8 px-3.5 rounded-full text-xs transition-all cursor-pointer ${
             filterTab === 'offline'
-              ? 'bg-white/10 text-white font-semibold border border-white/10 shadow-sm'
-              : 'bg-transparent text-zinc-400 hover:text-white hover:bg-white/5'
+              ? 'bg-white text-black font-semibold shadow-sm'
+              : 'bg-[#18181B] text-[#8E8E93] hover:text-white hover:bg-[#242428]'
           }`}
         >
           Tersimpan Offline ({offlineTracks.length})
@@ -191,11 +191,11 @@ export const LibraryGridView: React.FC<LibraryGridViewProps> = ({
         {showAllCard && (
           <div
             onClick={() => onSelectPlaylist('all')}
-            className="group p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.05] hover:border-white/[0.1] transition-all cursor-pointer flex flex-col relative shadow-sm hover:shadow-lg"
+            className="group p-3 rounded-2xl bg-[#161618] hover:bg-[#1C1C1E] transition-all cursor-pointer flex flex-col relative shadow-md"
           >
             {/* Artwork Cover */}
-            <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-white/[0.03] border border-white/[0.06] shadow-md mb-3 flex items-center justify-center">
-              {renderCoverCollage(tracks, <Music size={36} className="text-zinc-500" />)}
+            <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#18181B] shadow-md mb-3 flex items-center justify-center">
+              {renderCoverCollage(tracks, <Music size={36} className="text-[#52525B]" />)}
 
               {/* Hover Quick Play Button */}
               {tracks.length > 0 && (
@@ -217,7 +217,7 @@ export const LibraryGridView: React.FC<LibraryGridViewProps> = ({
               <h3 className="text-xs font-semibold text-white truncate group-hover:text-zinc-100">
                 Semua Lagu
               </h3>
-              <p className="text-[11px] text-zinc-400 truncate mt-0.5 font-mono">
+              <p className="text-[11px] text-[#8E8E93] truncate mt-0.5 font-mono">
                 {tracks.length} lagu
               </p>
             </div>
@@ -228,23 +228,22 @@ export const LibraryGridView: React.FC<LibraryGridViewProps> = ({
         {showOfflineCard && (
           <div
             onClick={() => onSelectPlaylist('offline')}
-            className="group p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.05] hover:border-white/[0.1] transition-all cursor-pointer flex flex-col relative shadow-sm hover:shadow-lg"
+            className="group p-3 rounded-2xl bg-[#161618] hover:bg-[#1C1C1E] transition-all cursor-pointer flex flex-col relative shadow-md"
           >
             {/* Artwork Cover */}
-            <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-white/[0.03] border border-white/[0.06] shadow-md mb-3 flex items-center justify-center">
+            <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#18181B] shadow-md mb-3 flex items-center justify-center">
               {offlineTracks.length > 0 ? (
-                renderCoverCollage(offlineTracks, <HardDrive size={36} className="text-zinc-500" />)
+                renderCoverCollage(offlineTracks, <HardDrive size={36} className="text-[#52525B]" />)
               ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center bg-white/[0.02] text-zinc-500 gap-2">
+                <div className="w-full h-full flex flex-col items-center justify-center bg-[#18181B] text-[#52525B] gap-2">
                   <HardDrive size={32} />
-                  <span className="text-[10px] text-zinc-500">Belum ada</span>
+                  <span className="text-[10px] text-[#52525B]">Belum ada</span>
                 </div>
               )}
 
-              {/* Tag Offline */}
-              <div className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/70 backdrop-blur-md text-[9px] font-mono text-zinc-400 flex items-center gap-1 border border-white/5">
-                <HardDrive size={10} />
-                <span>OFFLINE</span>
+              {/* Minimalist Micro Icon without text pill */}
+              <div className="absolute top-2.5 left-2.5 w-6 h-6 rounded-full bg-black/80 flex items-center justify-center text-[#8E8E93] shadow-md" title="Offline">
+                <HardDrive size={12} />
               </div>
 
               {/* Hover Quick Play Button */}
@@ -267,7 +266,7 @@ export const LibraryGridView: React.FC<LibraryGridViewProps> = ({
               <h3 className="text-xs font-semibold text-white truncate group-hover:text-zinc-100">
                 Tersimpan Offline
               </h3>
-              <p className="text-[11px] text-zinc-400 truncate mt-0.5 font-mono">
+              <p className="text-[11px] text-[#8E8E93] truncate mt-0.5 font-mono">
                 {offlineTracks.length} lagu
               </p>
             </div>
@@ -285,20 +284,22 @@ export const LibraryGridView: React.FC<LibraryGridViewProps> = ({
             <div
               key={pl.id}
               onClick={() => onSelectPlaylist(pl.id)}
-              className="group p-3 rounded-2xl bg-white/[0.03] hover:bg-white/[0.06] border border-white/[0.05] hover:border-white/[0.1] transition-all cursor-pointer flex flex-col relative shadow-sm hover:shadow-lg"
+              className="group p-3 rounded-2xl bg-[#161618] hover:bg-[#1C1C1E] transition-all cursor-pointer flex flex-col relative shadow-md"
             >
               {/* Artwork Cover */}
-              <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-white/[0.03] border border-white/[0.06] shadow-md mb-3 flex items-center justify-center">
-                {renderCoverCollage(plTracks, <ListMusic size={36} className="text-zinc-500" />)}
+              <div className="relative aspect-square w-full rounded-xl overflow-hidden bg-[#18181B] shadow-md mb-3 flex items-center justify-center">
+                {renderCoverCollage(plTracks, <ListMusic size={36} className="text-[#52525B]" />)}
 
                 {/* Delete Button (visible on hover) */}
                 {onDeleteCustomPlaylist && (
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
-                      onDeleteCustomPlaylist(pl.id);
+                      if (window.confirm(`Hapus playlist "${pl.name}"?`)) {
+                        onDeleteCustomPlaylist(pl.id);
+                      }
                     }}
-                    className="absolute top-2 right-2 w-7 h-7 rounded-lg bg-black/70 hover:bg-red-500/20 text-zinc-400 hover:text-red-400 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer border border-white/10"
+                    className="absolute top-2 right-2 w-7 h-7 rounded-lg bg-black/80 hover:bg-red-500/20 text-[#8E8E93] hover:text-red-400 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer"
                     title="Hapus playlist ini"
                   >
                     <Trash2 size={13} />
@@ -329,7 +330,7 @@ export const LibraryGridView: React.FC<LibraryGridViewProps> = ({
                 <h3 className="text-xs font-semibold text-white truncate group-hover:text-zinc-100">
                   {pl.name}
                 </h3>
-                <p className="text-[11px] text-zinc-400 truncate mt-0.5 font-mono">
+                <p className="text-[11px] text-[#8E8E93] truncate mt-0.5 font-mono">
                   {plTracks.length > 0 ? `${plTracks.length} lagu` : `${pl.trackIds.length} lagu`}
                 </p>
               </div>
@@ -340,13 +341,13 @@ export const LibraryGridView: React.FC<LibraryGridViewProps> = ({
         {/* CARD: + Buat Playlist Baru */}
         <div
           onClick={onOpenCreatePlaylist}
-          className="p-3.5 rounded-2xl bg-white/[0.02] hover:bg-white/[0.05] border border-dashed border-white/10 hover:border-white/20 transition-all cursor-pointer flex flex-col items-center justify-center text-center aspect-square group min-h-[190px]"
+          className="p-3.5 rounded-2xl bg-[#161618] hover:bg-[#1C1C1E] transition-all cursor-pointer flex flex-col items-center justify-center text-center aspect-square group min-h-[190px] shadow-sm"
         >
-          <div className="w-12 h-12 rounded-xl bg-white/[0.05] group-hover:bg-white/[0.1] text-zinc-400 group-hover:text-white flex items-center justify-center mb-3 transition-colors border border-white/[0.06]">
+          <div className="w-12 h-12 rounded-xl bg-[#242428] group-hover:bg-[#2C2C32] text-[#8E8E93] group-hover:text-white flex items-center justify-center mb-3 transition-colors">
             <FolderPlus size={22} />
           </div>
           <span className="text-xs font-semibold text-white">Buat Playlist Baru</span>
-          <span className="text-[11px] text-zinc-400 mt-0.5">Koleksi kustom Anda</span>
+          <span className="text-[11px] text-[#8E8E93] mt-0.5">Koleksi kustom Anda</span>
         </div>
       </div>
     </div>

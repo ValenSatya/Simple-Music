@@ -16,7 +16,8 @@ export interface ElectronAPI {
   deleteDownload: (id: string) => Promise<boolean>;
   getDownloadedTracks: () => Promise<any[]>;
   getStreamServerUrl: () => Promise<string>;
-  resolveStreamUrl: (url: string) => Promise<string>;
+  resolveStreamUrl: (url: string, preferCodec?: 'opus' | 'm4a') => Promise<string>;
+  getStreamQuality: (url: string, preferCodec?: 'opus' | 'm4a') => Promise<{ formatId: string; acodec: string; abr: number; asr: number } | null>;
   resolveStudioAudio: (artist: string, title: string, currentUrl?: string) => Promise<{ url: string; title?: string; artist?: string; duration?: number; foundStudio: boolean }>;
 
   // Local Account
@@ -40,9 +41,13 @@ export interface ElectronAPI {
   getPlaylistTracks: (playlistId: string) => Promise<any[]>;
   searchYouTubeMusic: (query: string) => Promise<any[]>;
   searchYouTubeMusicCategorized: (query: string) => Promise<any>;
+  getForYouFeed: () => Promise<any>;
   getArtistDetails: (browseId: string, artistName?: string) => Promise<any>;
+  getAlbumDetails: (browseId: string, albumTitle?: string, artistName?: string) => Promise<any>;
   getPersonalizedDiscovery: (seeds: { id?: string; title: string; artist: string }[]) => Promise<any>;
   resolveOfficialCover: (title: string, artist: string, fallbackThumb?: string) => Promise<string>;
+  getYTMusicLyrics: (videoId: string) => Promise<{ lyrics: string; source: string } | null>;
+  romanizeLyrics: (lines: string[]) => Promise<(string | null)[]>;
 
   // Spotify Integration (The Spotube Method)
   loginSpotify: () => Promise<any>;
@@ -78,6 +83,9 @@ export interface ElectronAPI {
   // AuraSync Cross-Platform Sync
   broadcastSyncState?: (state: any) => void;
   onSyncRemoteCommand?: (callback: (cmd: any) => void) => () => void;
+  onPlaylistTransferred?: (callback: (info: { count: number; clientIp?: string }) => void) => () => void;
+  getPairingPayload?: (customIp?: string) => Promise<any>;
+  refreshPairingCode?: () => Promise<string>;
 }
 
 const api: ElectronAPI = {
@@ -96,7 +104,8 @@ const api: ElectronAPI = {
   deleteDownload: (id: string) => ipcRenderer.invoke('youtube:deleteDownload', id),
   getDownloadedTracks: () => ipcRenderer.invoke('youtube:getDownloads'),
   getStreamServerUrl: () => ipcRenderer.invoke('stream:getServerUrl'),
-  resolveStreamUrl: (url: string) => ipcRenderer.invoke('youtube:resolveStream', url),
+  resolveStreamUrl: (url: string, preferCodec?: 'opus' | 'm4a') => ipcRenderer.invoke('youtube:resolveStream', url, preferCodec),
+  getStreamQuality: (url: string, preferCodec?: 'opus' | 'm4a') => ipcRenderer.invoke('youtube:getStreamQuality', url, preferCodec),
   resolveStudioAudio: (artist: string, title: string, currentUrl?: string) => ipcRenderer.invoke('youtube:resolveStudioAudio', artist, title, currentUrl),
 
   // Local Account
@@ -120,11 +129,16 @@ const api: ElectronAPI = {
   getPlaylistTracks: (playlistId: string) => ipcRenderer.invoke('ytmusic:get-playlist-tracks', playlistId),
   searchYouTubeMusic: (query: string) => ipcRenderer.invoke('ytmusic:search', query),
   searchYouTubeMusicCategorized: (query: string) => ipcRenderer.invoke('ytmusic:searchCategorized', query),
+  getForYouFeed: () => ipcRenderer.invoke('ytmusic:getForYouFeed'),
   getArtistDetails: (browseId: string, artistName?: string) => ipcRenderer.invoke('ytmusic:getArtistDetails', browseId, artistName),
+  getAlbumDetails: (browseId: string, albumTitle?: string, artistName?: string) =>
+    ipcRenderer.invoke('ytmusic:getAlbumDetails', browseId, albumTitle, artistName),
   getPersonalizedDiscovery: (seeds: { id?: string; title: string; artist: string }[]) =>
     ipcRenderer.invoke('ytmusic:getPersonalizedDiscovery', seeds),
   resolveOfficialCover: (title: string, artist: string, fallbackThumb?: string) =>
     ipcRenderer.invoke('media:resolveOfficialCover', title, artist, fallbackThumb),
+  getYTMusicLyrics: (videoId: string) => ipcRenderer.invoke('lyrics:getYTMusicLyrics', videoId),
+  romanizeLyrics: (lines: string[]) => ipcRenderer.invoke('lyrics:romanize', lines),
 
   // Spotify Integration (The Spotube Method)
   loginSpotify: () => ipcRenderer.invoke('spotify:login-window'),
@@ -190,6 +204,15 @@ const api: ElectronAPI = {
       ipcRenderer.removeListener('sync:remote-command', sub);
     };
   },
+  onPlaylistTransferred: (callback) => {
+    const sub = (_event: any, info: any) => callback(info);
+    ipcRenderer.on('sync:playlist-transferred', sub);
+    return () => {
+      ipcRenderer.removeListener('sync:playlist-transferred', sub);
+    };
+  },
+  getPairingPayload: (customIp?: string) => ipcRenderer.invoke('sync:getPairingPayload', customIp),
+  refreshPairingCode: () => ipcRenderer.invoke('sync:refreshPairingCode'),
 };
 
 contextBridge.exposeInMainWorld('electronAPI', api);

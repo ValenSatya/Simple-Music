@@ -100,6 +100,18 @@ export class AccountManager {
     return { isLoggedIn: false };
   }
 
+  public getCurrentSession(): { userId?: string; token?: string; user?: any; loginDate?: number } | null {
+    try {
+      if (fs.existsSync(this.sessionPath)) {
+        const raw = fs.readFileSync(this.sessionPath, 'utf-8');
+        return JSON.parse(raw);
+      }
+    } catch (e) {
+      console.error('Failed to get session:', e);
+    }
+    return null;
+  }
+
   public async register(payload: {
     name: string;
     username: string;

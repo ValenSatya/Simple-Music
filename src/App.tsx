@@ -6,7 +6,7 @@ import { useDownloads } from './hooks/useDownloads';
 import { useSleepTimer } from './hooks/useSleepTimer';
 import { useListeningHistory } from './hooks/useListeningHistory';
 import { PlayerBar } from './components/PlayerBar';
-import { Sidebar } from './components/Sidebar';
+import { Sidebar, DesktopNavPage } from './components/Sidebar';
 import { TrackList } from './components/TrackList';
 import { Equalizer } from './components/Equalizer';
 import { QueueDrawer } from './components/QueueDrawer';
@@ -19,9 +19,14 @@ import { PlaylistModal } from './components/PlaylistModal';
 import { PlaylistOverviewPanel } from './components/PlaylistOverviewPanel';
 import { LiveStageView } from './components/LiveStageView';
 import { TopBar } from './components/TopBar';
+import { ForYouHomeView, ForYouSubTab } from './components/ForYouHomeView';
+import { FullscreenPlayer } from './components/FullscreenPlayer';
 import { SettingsModal } from './components/SettingsModal';
+import { SyncQrModal } from './components/SyncQrModal';
 import { LibraryGridView } from './components/LibraryGridView';
-import { TitleBar } from './components/TitleBar';
+import { DesktopSearchView } from './components/DesktopSearchView';
+import { DesktopAlbumView, AlbumData } from './components/DesktopAlbumView';
+import { DesktopArtistView } from './components/DesktopArtistView';
 import { useCoverColors } from './hooks/useCoverColors';
 import { useTrackCover } from './utils/coverArt';
 
@@ -32,9 +37,11 @@ export function App() {
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
+  const [isGlobalSyncQrOpen, setIsGlobalSyncQrOpen] = useState(false);
   const [isPlaylistModalOpen, setIsPlaylistModalOpen] = useState(false);
   const [playlistModalMode, setPlaylistModalMode] = useState<'create' | 'add_to'>('create');
   const [playlistModalTargetTrackIds, setPlaylistModalTargetTrackIds] = useState<string[]>([]);
+  const [playlistModalTargetTracks, setPlaylistModalTargetTracks] = useState<Track[]>([]);
   const [importInitialTab, setImportInitialTab] = useState<'youtube' | 'playlist' | 'local' | 'spotify'>('youtube');
   const [activeMainView, setActiveMainView] = useState<'ytmusic' | 'library' | 'custom_playlist' | 'stage'>('ytmusic');
   const [selectedLibraryPlaylist, setSelectedLibraryPlaylist] = useState<string | null>(null);
@@ -48,6 +55,7 @@ export function App() {
       if (raw) return JSON.parse(raw);
     } catch {}
     return {
+      theme: 'dark',
       dynamicLighting: {
         enabled: true,
         intensity: 'medium',
@@ -56,12 +64,37 @@ export function App() {
         preferStudioAudio: true,
         crossfadeDuration: 4,
         crossfadeEnabled: true,
+        audioProfile: 'studio_clarity',
+        antiClippingLimiter: true,
+        streamQuality: 'high_opus',
+      },
+      lyrics: {
+        romanize: true,
+        romanizeMode: 'sub',
       },
       storage: {
         autoBackupPlaylists: true,
       },
     };
   });
+  const [isFullscreenPlayerOpen, setIsFullscreenPlayerOpen] = useState(false);
+  const [desktopNavPage, setDesktopNavPage] = useState<DesktopNavPage>('foryou');
+  const [forYouSubTab, setForYouSubTab] = useState<ForYouSubTab>('foryou');
+  const [selectedAlbum, setSelectedAlbum] = useState<AlbumData | null>(null);
+  const [selectedArtist, setSelectedArtist] = useState<{
+    name: string;
+    browseId?: string;
+    thumbnailUrl?: string;
+  } | null>(null);
+  const [navHistory, setNavHistory] = useState<
+    Array<{
+      page: DesktopNavPage;
+      mainView: 'ytmusic' | 'library' | 'custom_playlist' | 'stage';
+      album?: AlbumData | null;
+      artist?: { name: string; browseId?: string; thumbnailUrl?: string } | null;
+      query?: string;
+    }>
+  >([]);
   const [isOverviewOpen, setIsOverviewOpen] = useState(() => {
     try {
       return localStorage.getItem('aura_is_overview_open') === 'true';
@@ -75,6 +108,18 @@ export function App() {
       localStorage.setItem('aura_is_overview_open', String(isOverviewOpen));
     } catch {}
   }, [isOverviewOpen]);
+
+  // Synchronize light / dark theme class on document root
+  useEffect(() => {
+    const isLight = settings.theme === 'light';
+    if (isLight) {
+      document.documentElement.classList.add('theme-light');
+      document.body.classList.add('theme-light');
+    } else {
+      document.documentElement.classList.remove('theme-light');
+      document.body.classList.remove('theme-light');
+    }
+  }, [settings.theme]);
 
   // Fetch local stream server URL and local account / YouTube Music Auth status
   useEffect(() => {
@@ -156,6 +201,9 @@ export function App() {
     resetEQ,
     loadSource,
     preloadStandbySource,
+    setAudioProfile,
+    setAntiClippingEnabled,
+    audioSampleRate,
   } = useAudioEngine({
     onTrackEnded: () => {
       handleTrackEndedRef.current();
@@ -202,11 +250,163 @@ export function App() {
     playNextInQueue,
     removeFromQueue,
     clearQueue,
-  } = usePlaylist(streamServerUrl);
+  } = usePlaylist(streamServerUrl, {
+    streamQuality: settings.audio.streamQuality,
+    preferStudioAudio: settings.audio.preferStudioAudio,
+  });
+
+  const [activeStreamInfo, setActiveStreamInfo] = useState<{
+    formatId: string;
+    acodec: string;
+    abr: number;
+    asr: number;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function refreshStreamQuality() {
+      const targetUrl = currentTrack?.resolvedYtUrl || currentTrack?.url;
+      if (!currentTrack || !targetUrl || currentTrack.isOffline || currentTrack.sourceType === 'local') {
+        if (!cancelled) setActiveStreamInfo(null);
+        return;
+      }
+      if (window.electronAPI?.getStreamQuality) {
+        const codecPref = settings.audio.streamQuality === 'compatible_m4a' ? 'm4a' : 'opus';
+        try {
+          const info = await window.electronAPI.getStreamQuality(targetUrl, codecPref);
+          if (!cancelled && info) setActiveStreamInfo(info);
+        } catch {}
+      }
+    }
+    const timer = window.setTimeout(refreshStreamQuality, 1200);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [currentTrack, isPlaying, settings.audio.streamQuality]);
+
+  const [downloadedTracksMap, setDownloadedTracksMap] = useState<Map<string, { localPath: string; isOffline: boolean }>>(new Map());
+  const [activeDownloadProgressMap, setActiveDownloadProgressMap] = useState<Map<string, number>>(new Map());
+
+  // Load and keep disk downloads synchronized
+  useEffect(() => {
+    async function syncDiskDownloads() {
+      if (!window.electronAPI?.getDownloadedTracks) return;
+      try {
+        const diskItems = await window.electronAPI.getDownloadedTracks();
+        setDownloadedTracksMap((prev) => {
+          const next = new Map(prev);
+          for (const item of diskItems) {
+            if (item.localPath) {
+              const entry = { localPath: item.localPath, isOffline: true };
+              next.set(item.id, entry);
+              if (item.title && item.artist) {
+                const normKey = `${item.title.toLowerCase().trim()}___${item.artist.toLowerCase().trim()}`;
+                next.set(normKey, entry);
+              }
+              if (item.url) {
+                next.set(item.url, entry);
+                const m = item.url.match(/(?:v=|\/embed\/|youtu\.be\/|\/v\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+                if (m) next.set(m[1], entry);
+              }
+              if (item.id.startsWith('yt-')) {
+                next.set(item.id.replace('yt-', ''), entry);
+              } else {
+                next.set(`yt-${item.id}`, entry);
+              }
+            }
+          }
+          return next;
+        });
+      } catch (e) {
+        console.error('Failed to load downloaded tracks from disk:', e);
+      }
+    }
+    syncDiskDownloads();
+  }, []);
 
   const { batchProgress, startDownload, startBatchDownload, cancelBatchDownload, removeDownload } = useDownloads(
     (trackData) => {
       addOrUpdateDownloadedTrack(trackData);
+
+      if (trackData.downloadStatus === 'downloading') {
+        setActiveDownloadProgressMap((prev) => {
+          const next = new Map(prev);
+          const prog = trackData.downloadProgress || 0;
+          next.set(trackData.id, prog);
+          if (trackData.url) {
+            next.set(trackData.url, prog);
+            const m = trackData.url.match(/(?:v=|\/embed\/|youtu\.be\/|\/v\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+            if (m) next.set(m[1], prog);
+          }
+          if (trackData.id.startsWith('yt-')) {
+            next.set(trackData.id.replace('yt-', ''), prog);
+          } else {
+            next.set(`yt-${trackData.id}`, prog);
+          }
+          return next;
+        });
+      } else if (trackData.downloadStatus === 'completed') {
+        setActiveDownloadProgressMap((prev) => {
+          const next = new Map(prev);
+          next.delete(trackData.id);
+          if (trackData.url) {
+            next.delete(trackData.url);
+            const m = trackData.url.match(/(?:v=|\/embed\/|youtu\.be\/|\/v\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+            if (m) next.delete(m[1]);
+          }
+          if (trackData.id.startsWith('yt-')) {
+            next.delete(trackData.id.replace('yt-', ''));
+          } else {
+            next.delete(`yt-${trackData.id}`);
+          }
+          return next;
+        });
+        if (trackData.localPath) {
+          updateTrackInPlaylists(trackData.id, {
+            isOffline: true,
+            localPath: trackData.localPath,
+            downloadStatus: 'completed',
+            downloadProgress: 100,
+          });
+          setDownloadedTracksMap((prev) => {
+            const next = new Map(prev);
+            const entry = { localPath: trackData.localPath!, isOffline: true };
+            next.set(trackData.id, entry);
+            if (trackData.title && trackData.artist) {
+              const normKey = `${trackData.title.toLowerCase().trim()}___${trackData.artist.toLowerCase().trim()}`;
+              next.set(normKey, entry);
+            }
+            if (trackData.url) {
+              next.set(trackData.url, entry);
+              const m = trackData.url.match(/(?:v=|\/embed\/|youtu\.be\/|\/v\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+              if (m) next.set(m[1], entry);
+            }
+            if (trackData.id.startsWith('yt-')) {
+              next.set(trackData.id.replace('yt-', ''), entry);
+            } else {
+              next.set(`yt-${trackData.id}`, entry);
+            }
+            return next;
+          });
+        }
+      } else if (trackData.downloadStatus === 'failed') {
+        setActiveDownloadProgressMap((prev) => {
+          const next = new Map(prev);
+          next.delete(trackData.id);
+          if (trackData.url) {
+            next.delete(trackData.url);
+            const m = trackData.url.match(/(?:v=|\/embed\/|youtu\.be\/|\/v\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+            if (m) next.delete(m[1]);
+          }
+          if (trackData.id.startsWith('yt-')) {
+            next.delete(trackData.id.replace('yt-', ''));
+          } else {
+            next.delete(`yt-${trackData.id}`);
+          }
+          return next;
+        });
+      }
     }
   );
 
@@ -219,7 +419,20 @@ export function App() {
     addTracksToPlaylist,
     removeTrackFromPlaylist,
     removeTracksFromPlaylist,
+    updateTrackInPlaylists,
   } = useCustomPlaylists();
+
+  // Auto-backfill duration to track models if a track had 0 duration
+  useEffect(() => {
+    if (duration > 0 && currentTrack && (!currentTrack.duration || currentTrack.duration === 0)) {
+      const liveDur = Math.round(duration);
+      currentTrack.duration = liveDur;
+      setTracks((prev) =>
+        prev.map((t) => (t.id === currentTrack.id ? { ...t, duration: liveDur } : t))
+      );
+      updateTrackInPlaylists(currentTrack.id, { duration: liveDur });
+    }
+  }, [duration, currentTrack, updateTrackInPlaylists, setTracks]);
 
   const { history: listeningHistory, addToHistory } = useListeningHistory();
 
@@ -239,47 +452,228 @@ export function App() {
   const customPlaylistTracks = React.useMemo(() => {
     if (!activeCustomPlaylist) return [];
 
-    let list: Track[] = [];
+    // Map all available tracks by ID, URL, and YouTube video ID
+    const availableTracksById = new Map<string, Track>();
+    const availableTracksByUrl = new Map<string, Track>();
+    const availableTracksByYtId = new Map<string, Track>();
 
-    // 1. Direct persistent tracks stored on the playlist itself
-    if (activeCustomPlaylist.tracks && activeCustomPlaylist.tracks.length > 0) {
-      list = activeCustomPlaylist.tracks;
-    } else {
-      // 2. Fallback: match by ID, URL, or YouTube video ID against library tracks
-      const trackMapById = new Map<string, Track>();
-      const trackMapByUrl = new Map<string, Track>();
-      const trackMapByYtId = new Map<string, Track>();
-
-      for (const t of tracks) {
-        trackMapById.set(t.id, t);
-        if (t.url) {
-          trackMapByUrl.set(t.url, t);
-          const m = t.url.match(/(?:v=|\/embed\/|youtu\.be\/|\/v\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
-          if (m) trackMapByYtId.set(m[1], t);
-        }
+    const registerTrack = (t: Track) => {
+      if (!t || !t.id) return;
+      if (!availableTracksById.has(t.id)) availableTracksById.set(t.id, t);
+      if (t.url) {
+        if (!availableTracksByUrl.has(t.url)) availableTracksByUrl.set(t.url, t);
+        const m = t.url.match(/(?:v=|\/embed\/|youtu\.be\/|\/v\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+        if (m && !availableTracksByYtId.has(m[1])) availableTracksByYtId.set(m[1], t);
       }
+      const rawYtMatch = t.id.match(/(?:v=|\/embed\/|youtu\.be\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+      if (rawYtMatch && !availableTracksByYtId.has(rawYtMatch[1])) availableTracksByYtId.set(rawYtMatch[1], t);
+      if (/^[a-zA-Z0-9_-]{11}$/.test(t.id) && !availableTracksByYtId.has(t.id)) {
+        availableTracksByYtId.set(t.id, t);
+      }
+    };
 
-      for (const id of activeCustomPlaylist.trackIds) {
-        let found = trackMapById.get(id);
-        if (!found) {
-          if (/^[a-zA-Z0-9_-]{11}$/.test(id)) {
-            found = trackMapByYtId.get(id);
-          } else {
-            const ytM = id.match(/(?:v=|\/embed\/|youtu\.be\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
-            if (ytM) found = trackMapByYtId.get(ytM[1]);
-          }
-        }
-        if (!found) {
-          found = trackMapByUrl.get(id);
-        }
-        if (found) list.push(found);
+    // 1. Register tracks from master library
+    for (const t of tracks) registerTrack(t);
+
+    // 2. Register tracks stored directly on this playlist (so specific playlist metadata takes precedence)
+    if (activeCustomPlaylist.tracks && activeCustomPlaylist.tracks.length > 0) {
+      for (const t of activeCustomPlaylist.tracks) {
+        availableTracksById.set(t.id, t);
+        if (t.url) availableTracksByUrl.set(t.url, t);
+        const m = (t.url || '').match(/(?:v=|\/embed\/|youtu\.be\/|\/v\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+        if (m) availableTracksByYtId.set(m[1], t);
+        if (/^[a-zA-Z0-9_-]{11}$/.test(t.id)) availableTracksByYtId.set(t.id, t);
       }
     }
 
-    if (!searchQuery.trim()) return list;
+    // 3. Resolve the playlist track sequence:
+    const list: Track[] = [];
+    const addedTrackIds = new Set<string>();
+    const addedUrls = new Set<string>();
+
+    const trackIds = activeCustomPlaylist.trackIds || [];
+
+    // Follow the explicit order of trackIds
+    for (const id of trackIds) {
+      const bare = id.replace(/^yt-/, '');
+      let found =
+        availableTracksById.get(id) ||
+        availableTracksById.get(bare) ||
+        availableTracksById.get(`yt-${bare}`);
+      if (!found) {
+        if (/^[a-zA-Z0-9_-]{11}$/.test(bare)) {
+          found = availableTracksByYtId.get(bare);
+        } else {
+          const ytM = id.match(/(?:v=|\/embed\/|youtu\.be\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+          if (ytM) found = availableTracksByYtId.get(ytM[1]);
+        }
+      }
+      if (!found) {
+        found = availableTracksByUrl.get(id);
+      }
+      if (found && !addedTrackIds.has(found.id)) {
+        list.push(found);
+        addedTrackIds.add(found.id);
+        addedTrackIds.add(found.id.replace(/^yt-/, ''));
+        if (found.url) addedUrls.add(found.url);
+      }
+    }
+
+    // 4. Also incorporate any tracks stored directly on activeCustomPlaylist.tracks that weren't in trackIds
+    if (activeCustomPlaylist.tracks && activeCustomPlaylist.tracks.length > 0) {
+      for (const t of activeCustomPlaylist.tracks) {
+        if (!addedTrackIds.has(t.id) && (!t.url || !addedUrls.has(t.url))) {
+          list.push(t);
+          addedTrackIds.add(t.id);
+          if (t.url) addedUrls.add(t.url);
+        }
+      }
+    }
+
+    // 5. Synchronize offline & download status with master library & downloads
+    const resolvedList: Track[] = list.map((item): Track => {
+      // 1. Check if downloaded
+      let off = downloadedTracksMap.get(item.id);
+      if (!off && item.url) off = downloadedTracksMap.get(item.url);
+      if (!off && item.url) {
+        const m = item.url.match(/(?:v=|\/embed\/|youtu\.be\/|\/v\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+        if (m) off = downloadedTracksMap.get(m[1]);
+      }
+      if (!off && item.id.startsWith('yt-')) {
+        off = downloadedTracksMap.get(item.id.replace('yt-', ''));
+      }
+      if (!off && !item.id.startsWith('yt-')) {
+        off = downloadedTracksMap.get(`yt-${item.id}`);
+      }
+      if (!off && item.title && item.artist) {
+        const normKey = `${item.title.toLowerCase().trim()}___${item.artist.toLowerCase().trim()}`;
+        off = downloadedTracksMap.get(normKey);
+      }
+
+      // Check master library tracks if not in downloadedTracksMap
+      if (!off) {
+        let master = tracks.find((t) => t.id === item.id || (item.url && t.url === item.url));
+        if (!master && item.url) {
+          const m = item.url.match(/(?:v=|\/embed\/|youtu\.be\/|\/v\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+          if (m) master = tracks.find((t) => (t.url && t.url.includes(m[1])) || t.id.includes(m[1]));
+        }
+        if (master && (master.isOffline || master.downloadStatus === 'completed')) {
+          off = { localPath: master.localPath || '', isOffline: true };
+        }
+      }
+
+      if (off) {
+        return {
+          ...item,
+          isOffline: true,
+          localPath: off.localPath || item.localPath,
+          downloadStatus: 'completed' as const,
+          downloadProgress: 100,
+        };
+      }
+
+      // 2. Check if currently downloading
+      let prog = activeDownloadProgressMap.get(item.id);
+      if (prog === undefined && item.url) prog = activeDownloadProgressMap.get(item.url);
+      if (prog === undefined && item.url) {
+        const m = item.url.match(/(?:v=|\/embed\/|youtu\.be\/|\/v\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+        if (m) prog = activeDownloadProgressMap.get(m[1]);
+      }
+      if (prog === undefined && item.id.startsWith('yt-')) {
+        prog = activeDownloadProgressMap.get(item.id.replace('yt-', ''));
+      }
+
+      if (prog !== undefined) {
+        return {
+          ...item,
+          isOffline: false,
+          downloadStatus: 'downloading' as const,
+          downloadProgress: prog,
+        };
+      }
+
+      // 3. Un-downloaded streaming track
+      return {
+        ...item,
+        isOffline: false,
+        downloadStatus: (item.downloadStatus === 'failed' ? 'failed' : 'idle') as Track['downloadStatus'],
+        downloadProgress: item.downloadStatus === 'failed' ? 0 : undefined,
+      };
+    });
+
+    if (!searchQuery.trim()) return resolvedList;
     const q = searchQuery.toLowerCase();
-    return list.filter((t: Track) => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q));
-  }, [activeCustomPlaylist, tracks, searchQuery]);
+    return resolvedList.filter((t: Track) => t.title.toLowerCase().includes(q) || t.artist.toLowerCase().includes(q));
+  }, [activeCustomPlaylist, tracks, searchQuery, downloadedTracksMap, activeDownloadProgressMap]);
+
+  // Memoize displayed TrackList tracks so audio currentTime ticks never trigger 500-row table re-renders
+  const displayedTrackListTracks = React.useMemo(() => {
+    const baseList =
+      activeMainView === 'custom_playlist'
+        ? customPlaylistTracks
+        : selectedLibraryPlaylist === 'offline'
+        ? tracks.filter((t) => t.isOffline || t.downloadStatus === 'completed' || t.sourceType === 'local')
+        : filteredTracks;
+
+    return baseList.map((item) => {
+      if (item.isOffline || item.downloadStatus === 'completed') return item;
+      let off = downloadedTracksMap.get(item.id);
+      if (!off && item.url) off = downloadedTracksMap.get(item.url);
+      if (!off && item.url) {
+        const m = item.url.match(/(?:v=|\/embed\/|youtu\.be\/|\/v\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+        if (m) off = downloadedTracksMap.get(m[1]);
+      }
+      if (off) {
+        return {
+          ...item,
+          isOffline: true,
+          localPath: off.localPath || item.localPath,
+          downloadStatus: 'completed' as const,
+          downloadProgress: 100,
+        };
+      }
+      let prog = activeDownloadProgressMap.get(item.id);
+      if (prog === undefined && item.url) prog = activeDownloadProgressMap.get(item.url);
+      if (prog !== undefined) {
+        return {
+          ...item,
+          downloadStatus: 'downloading' as const,
+          downloadProgress: prog,
+        };
+      }
+      return item;
+    });
+  }, [
+    activeMainView,
+    customPlaylistTracks,
+    selectedLibraryPlaylist,
+    tracks,
+    filteredTracks,
+    downloadedTracksMap,
+    activeDownloadProgressMap,
+  ]);
+
+  const upcomingTrackMemo = React.useMemo(() => {
+    const nextIdx = getNextIndex();
+    return nextIdx !== null ? queue[nextIdx] : null;
+  }, [getNextIndex, queue]);
+
+  const handleToggleRomanizeLyrics = useCallback(() => {
+    setSettings((prev) => {
+      const currentEnabled = prev.lyrics?.romanize ?? true;
+      const next: AppSettings = {
+        ...prev,
+        lyrics: {
+          romanize: !currentEnabled,
+          romanizeMode: prev.lyrics?.romanizeMode || 'sub',
+        },
+      };
+      try {
+        localStorage.setItem('aura_app_settings', JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
 
   // Auto-heal custom playlists that have missing tracks or were imported earlier
   useEffect(() => {
@@ -675,8 +1069,13 @@ export function App() {
     (track: Track) => {
       playNextInQueue(track);
       showToast(`"${track.title}" akan diputar berikutnya`);
+      prefetchTrackStream(track)
+        .then((url) => {
+          if (url) preloadStandbySource(url);
+        })
+        .catch(() => {});
     },
-    [playNextInQueue, showToast]
+    [playNextInQueue, showToast, prefetchTrackStream, preloadStandbySource]
   );
 
   // Add tracks to queue with feedback
@@ -688,8 +1087,15 @@ export function App() {
       } else if (tracksToAdd.length > 1) {
         showToast(`${tracksToAdd.length} lagu ditambahkan ke antrean`);
       }
+      if (tracksToAdd.length > 0) {
+        prefetchTrackStream(tracksToAdd[0])
+          .then((url) => {
+            if (url) preloadStandbySource(url);
+          })
+          .catch(() => {});
+      }
     },
-    [addToQueue, showToast]
+    [addToQueue, showToast, prefetchTrackStream, preloadStandbySource]
   );
 
   // Play an entire playlist from YouTube Music View or TrackList
@@ -763,11 +1169,16 @@ export function App() {
   // Start batch download and immediately show them in the playlist / download list
   const handleStartBatchDownload = useCallback(
     (tracksToDownload: Track[]) => {
+      const pendingTracks = tracksToDownload.filter(
+        (t) => !t.isOffline && t.downloadStatus !== 'completed'
+      );
+      if (pendingTracks.length === 0) return;
+
       setTracks((prev) => {
         const existingMap = new Map(prev.map((t) => [t.id, t]));
         const nextList = [...prev];
 
-        for (const t of tracksToDownload) {
+        for (const t of pendingTracks) {
           if (!existingMap.has(t.id)) {
             nextList.push({
               ...t,
@@ -793,7 +1204,7 @@ export function App() {
         return nextList;
       });
 
-      startBatchDownload(tracksToDownload);
+      startBatchDownload(pendingTracks);
     },
     [setTracks, startBatchDownload]
   );
@@ -807,23 +1218,64 @@ export function App() {
     [removeTrack, removeDownload]
   );
 
-  const handleOpenCreatePlaylistModal = useCallback((initialTrackIds?: string[]) => {
-    setPlaylistModalTargetTrackIds(initialTrackIds || []);
-    setPlaylistModalMode('create');
-    setIsPlaylistModalOpen(true);
-  }, []);
+  const handleOpenCreatePlaylistModal = useCallback(
+    (initialTracksOrIds?: (string | Track)[], targetTracks?: Track[]) => {
+      const ids: string[] = [];
+      const objs: Track[] = targetTracks ? [...targetTracks] : [];
+      if (initialTracksOrIds) {
+        for (const item of initialTracksOrIds) {
+          if (typeof item === 'string') {
+            ids.push(item);
+            const foundInTracks = tracks.find((t) => t.id === item);
+            if (foundInTracks && !objs.some((o) => o.id === item)) {
+              objs.push(foundInTracks);
+            }
+          } else if (item && typeof item === 'object') {
+            ids.push(item.id);
+            if (!objs.some((o) => o.id === item.id)) objs.push(item);
+          }
+        }
+      }
+      setPlaylistModalTargetTrackIds(ids);
+      setPlaylistModalTargetTracks(objs);
+      setPlaylistModalMode('create');
+      setIsPlaylistModalOpen(true);
+    },
+    [tracks]
+  );
 
-  const handleOpenAddToPlaylistModal = useCallback((targetTrackIds: string[]) => {
-    setPlaylistModalTargetTrackIds(targetTrackIds);
-    setPlaylistModalMode('add_to');
-    setIsPlaylistModalOpen(true);
-  }, []);
+  const handleOpenAddToPlaylistModal = useCallback(
+    (targetItems: (string | Track)[], targetTracks?: Track[]) => {
+      const ids: string[] = [];
+      const objs: Track[] = targetTracks ? [...targetTracks] : [];
+      if (targetItems) {
+        for (const item of targetItems) {
+          if (typeof item === 'string') {
+            ids.push(item);
+            const foundInTracks = tracks.find((t) => t.id === item);
+            if (foundInTracks && !objs.some((o) => o.id === item)) {
+              objs.push(foundInTracks);
+            }
+          } else if (item && typeof item === 'object') {
+            ids.push(item.id);
+            if (!objs.some((o) => o.id === item.id)) objs.push(item);
+          }
+        }
+      }
+      setPlaylistModalTargetTrackIds(ids);
+      setPlaylistModalTargetTracks(objs);
+      setPlaylistModalMode('add_to');
+      setIsPlaylistModalOpen(true);
+    },
+    [tracks]
+  );
 
   // When adding tracks directly from YTMusicView
   const handleAddExternalTracksToPlaylist = useCallback(
     (newTracks: Track[]) => {
       addTracks(newTracks);
       setPlaylistModalTargetTrackIds(newTracks.map((t) => t.id));
+      setPlaylistModalTargetTracks(newTracks);
       setPlaylistModalMode('add_to');
       setIsPlaylistModalOpen(true);
     },
@@ -831,15 +1283,41 @@ export function App() {
   );
 
   const handleCreatePlaylist = useCallback(
-    (name: string, description?: string, initialTrackIds?: string[]) => {
-      const initialTracks = (initialTrackIds || [])
-        .map((id) => tracks.find((t) => t.id === id))
-        .filter((t): t is Track => Boolean(t));
-      const newPlaylist = createPlaylist(name, description, initialTracks);
+    (name: string, description?: string, initialTrackIds?: string[], initialTracks?: Track[]) => {
+      const trackMap = new Map<string, Track>();
+      for (const t of tracks) trackMap.set(t.id, t);
+      for (const t of playlistModalTargetTracks) trackMap.set(t.id, t);
+      if (initialTracks) {
+        for (const t of initialTracks) trackMap.set(t.id, t);
+      }
+
+      const resolvedTracks: Track[] = [];
+      const ids = initialTrackIds && initialTrackIds.length > 0 
+        ? initialTrackIds 
+        : (initialTracks || []).map((t) => t.id);
+
+      for (const id of ids) {
+        const found = trackMap.get(id);
+        if (found) resolvedTracks.push(found);
+      }
+
+      if (initialTracks) {
+        for (const t of initialTracks) {
+          if (!resolvedTracks.some((rt) => rt.id === t.id)) {
+            resolvedTracks.push(t);
+          }
+        }
+      }
+
+      if (resolvedTracks.length > 0) {
+        addTracks(resolvedTracks);
+      }
+
+      const newPlaylist = createPlaylist(name, description, resolvedTracks);
       setActiveCustomPlaylistId(newPlaylist.id);
       setActiveMainView('custom_playlist');
     },
-    [createPlaylist, tracks]
+    [createPlaylist, tracks, playlistModalTargetTracks, addTracks]
   );
 
   const handleImportAsPlaylist = useCallback(
@@ -888,13 +1366,66 @@ export function App() {
   );
 
   const handleAddToPlaylist = useCallback(
-    (playlistId: string, trackIds: string[]) => {
-      const trackObjects = trackIds
-        .map((id) => tracks.find((t) => t.id === id))
-        .filter((t): t is Track => Boolean(t));
+    (playlistId: string, trackIds: string[], tracksToAdd?: Track[]) => {
+      const trackMap = new Map<string, Track>();
+      const register = (t: Track) => {
+        if (!t || !t.id) return;
+        trackMap.set(t.id, t);
+        const bare = t.id.replace(/^yt-/, '');
+        trackMap.set(bare, t);
+        trackMap.set(`yt-${bare}`, t);
+        if (t.url) trackMap.set(t.url, t);
+      };
+
+      for (const t of tracks) register(t);
+      for (const t of playlistModalTargetTracks) register(t);
+      if (tracksToAdd) {
+        for (const t of tracksToAdd) register(t);
+      }
+
+      const trackObjects: Track[] = [];
+      for (const id of trackIds) {
+        const bare = id.replace(/^yt-/, '');
+        let t = trackMap.get(id) || trackMap.get(bare) || trackMap.get(`yt-${bare}`);
+        if (!t && tracksToAdd) {
+          t = tracksToAdd.find((ta) => ta.id === id || ta.id.replace(/^yt-/, '') === bare);
+        }
+        if (t) {
+          if (!trackObjects.some((o) => o.id === t!.id)) trackObjects.push(t);
+        } else {
+          // Fallback: construct safe track model so song is NEVER lost
+          const isYt = /^[a-zA-Z0-9_-]{11}$/.test(bare);
+          const fallbackTrack: Track = {
+            id,
+            title: 'Lagu Baru',
+            artist: 'YouTube Music',
+            duration: 180,
+            sourceType: isYt ? 'youtube' : 'local',
+            url: isYt ? `https://www.youtube.com/watch?v=${bare}` : '',
+            thumbnailUrl: isYt ? `https://i.ytimg.com/vi/${bare}/hqdefault.jpg` : undefined,
+            isOffline: false,
+            dateAdded: Date.now(),
+          };
+          trackObjects.push(fallbackTrack);
+        }
+      }
+
+      if (tracksToAdd) {
+        for (const t of tracksToAdd) {
+          if (!trackObjects.some((o) => o.id === t.id || (t.url && o.url === t.url))) {
+            trackObjects.push(t);
+          }
+        }
+      }
+
+      if (trackObjects.length > 0) {
+        addTracks(trackObjects);
+      }
+
       addTracksToPlaylist(playlistId, trackIds, trackObjects);
+      showToast('Berhasil menambahkan lagu ke playlist');
     },
-    [addTracksToPlaylist, tracks]
+    [addTracksToPlaylist, tracks, playlistModalTargetTracks, addTracks, showToast]
   );
 
   const handleDeleteCustomPlaylist = useCallback(
@@ -910,6 +1441,7 @@ export function App() {
 
   const handleSelectCustomPlaylist = useCallback((id: string) => {
     setSearchQuery('');
+    setSelectedLibraryPlaylist(null);
     setActiveCustomPlaylistId(id);
     setActiveMainView('custom_playlist');
   }, [setSearchQuery]);
@@ -995,7 +1527,7 @@ export function App() {
       navigator.mediaSession.metadata = new MediaMetadata({
         title: currentTrack.title,
         artist: currentTrack.artist,
-        album: currentTrack.album || 'AuraAudio',
+        album: currentTrack.album || 'Simple Music',
         artwork: currentTrack.thumbnailUrl
           ? [
               { src: currentTrack.thumbnailUrl, sizes: '96x96', type: 'image/png' },
@@ -1123,8 +1655,15 @@ export function App() {
           duration: newSettings.audio.crossfadeDuration,
         });
       }
+
+      if (newSettings.audio.audioProfile) {
+        setAudioProfile(newSettings.audio.audioProfile);
+      }
+      if (typeof newSettings.audio.antiClippingLimiter === 'boolean') {
+        setAntiClippingEnabled(newSettings.audio.antiClippingLimiter);
+      }
     },
-    [crossfadeSettings, updateCrossfadeSettings]
+    [crossfadeSettings, updateCrossfadeSettings, setAudioProfile, setAntiClippingEnabled]
   );
 
   const handleCrossfadeChangeFromEQ = useCallback(
@@ -1148,309 +1687,450 @@ export function App() {
     [updateCrossfadeSettings]
   );
 
-  return (
-    <div className="flex flex-col h-screen w-screen overflow-hidden bg-[#0A0A0C] text-[#FFFFFF] font-sans select-none relative">
-      {/* Row 1: Custom Title Bar 32px */}
-      <TitleBar />
+  const handleSelectAlbum = (albumData: AlbumData, originQuery?: string) => {
+    const q = originQuery !== undefined ? originQuery : (ytSearchQuery || searchQuery);
+    setNavHistory((prev) => [
+      ...prev,
+      {
+        page: desktopNavPage,
+        mainView: activeMainView,
+        album: selectedAlbum,
+        artist: selectedArtist,
+        query: q,
+      },
+    ]);
+    setSelectedAlbum(albumData);
+    setDesktopNavPage('album');
+  };
 
-      {/* Row 2: Global Top Navbar */}
-      <TopBar
-        activeView={activeMainView}
-        onViewChange={(view) => {
-          if (view === 'library') {
-            setSearchQuery('');
-            setSelectedLibraryPlaylist(null);
-          }
-          setActiveMainView(view);
-        }}
-        ytSubTab={ytSubTab}
-        onYtSubTabChange={setYtSubTab}
-        searchQuery={activeMainView === 'ytmusic' ? ytSearchQuery : searchQuery}
-        onSearchChange={(q) => {
-          if (activeMainView === 'ytmusic') {
-            setYtSearchQuery(q);
-          } else {
-            setSearchQuery(q);
-          }
-        }}
-        onSearchSubmit={(query) => {
-          const trimmed = query.trim();
-          if (trimmed) {
-            setYtSearchQuery(trimmed);
-            setYtSubTab('search');
+  const handleSelectArtist = (
+    artistName: string,
+    artistBrowseId?: string,
+    thumbnailUrl?: string,
+    originQuery?: string
+  ) => {
+    const q = originQuery !== undefined ? originQuery : (ytSearchQuery || searchQuery);
+    setNavHistory((prev) => [
+      ...prev,
+      {
+        page: desktopNavPage,
+        mainView: activeMainView,
+        album: selectedAlbum,
+        artist: selectedArtist,
+        query: q,
+      },
+    ]);
+    setSelectedArtist({ name: artistName, browseId: artistBrowseId, thumbnailUrl });
+    setDesktopNavPage('artist');
+  };
+
+  const handleHistoryBack = () => {
+    if (navHistory.length > 0) {
+      const prev = navHistory[navHistory.length - 1];
+      setNavHistory((h) => h.slice(0, -1));
+      setDesktopNavPage(prev.page);
+      setActiveMainView(prev.mainView);
+      if (prev.album !== undefined) setSelectedAlbum(prev.album);
+      if (prev.artist !== undefined) setSelectedArtist(prev.artist);
+      if (prev.query !== undefined) {
+        setYtSearchQuery(prev.query);
+        setSearchQuery(prev.query);
+      }
+      return;
+    }
+
+    if (desktopNavPage === 'album' || desktopNavPage === 'artist') {
+      setSelectedAlbum(null);
+      setSelectedArtist(null);
+      setDesktopNavPage('search');
+    } else if (desktopNavPage !== 'foryou') {
+      setActiveCustomPlaylistId(null);
+      setDesktopNavPage('foryou');
+      setActiveMainView('ytmusic');
+    } else if (activeMainView === 'custom_playlist') {
+      setActiveCustomPlaylistId(null);
+      setActiveMainView('library');
+      setSelectedLibraryPlaylist(null);
+    } else if (activeMainView === 'library' && selectedLibraryPlaylist !== null) {
+      setSelectedLibraryPlaylist(null);
+    }
+  };
+
+  return (
+    <div className={`flex flex-col h-screen w-screen overflow-hidden bg-[#000000] text-[#FFFFFF] font-sans select-none relative ${settings.theme === 'light' ? 'theme-light' : ''}`}>
+      {/* Upper Area: Sidebar + Main Content Viewport + Right Panel (Flex-1) */}
+      <div className="flex-1 flex overflow-hidden relative min-h-0">
+        {/* 1. Left Navigation Sidebar (Apple Music Desktop Style) */}
+      <Sidebar
+        navPage={desktopNavPage}
+        onSelectNavPage={(page) => {
+          setActiveCustomPlaylistId(null);
+          setDesktopNavPage(page);
+          if (page === 'foryou') {
             setActiveMainView('ytmusic');
-          }
-        }}
-        userProfile={userProfile}
-        onOpenAuthModal={() => setIsAuthModalOpen(true)}
-        onOpenSettings={() => setIsSettingsModalOpen(true)}
-        onOpenEqualizer={() => setIsEqualizerOpen(true)}
-        onPlayTrack={handlePlayExternalTrack}
-        canGoBack={Boolean(
-          activeMainView === 'custom_playlist' ||
-          (activeMainView === 'library' && selectedLibraryPlaylist !== null)
-        )}
-        onHistoryBack={() => {
-          if (activeMainView === 'custom_playlist') {
+          } else if (page === 'search') {
+            setActiveMainView('ytmusic');
+            setYtSubTab('search');
+          } else if (page === 'songs') {
+            setActiveMainView('library');
+            setSelectedLibraryPlaylist('all');
+            setFilter('all');
+          } else if (page === 'library') {
             setActiveMainView('library');
             setSelectedLibraryPlaylist(null);
-          } else if (activeMainView === 'library' && selectedLibraryPlaylist !== null) {
-            setSelectedLibraryPlaylist(null);
+          } else if (page === 'liked') {
+            setActiveMainView('ytmusic');
+            setYtSubTab('liked');
+          } else if (page === 'offline') {
+            setActiveMainView('library');
+            setSelectedLibraryPlaylist('offline');
+            setFilter('offline');
           }
         }}
-        titleOverride={
-          activeMainView === 'custom_playlist'
-            ? activeCustomPlaylist?.name || 'Playlist'
-            : activeMainView === 'library' && selectedLibraryPlaylist === 'all'
-            ? 'Semua Lagu'
-            : activeMainView === 'library' && selectedLibraryPlaylist === 'offline'
-            ? 'Tersimpan Offline'
-            : undefined
-        }
+        activeCustomPlaylistId={activeCustomPlaylistId}
+        onSelectCustomPlaylist={(id) => {
+          handleSelectCustomPlaylist(id);
+          setDesktopNavPage('songs');
+        }}
+        customPlaylists={customPlaylists}
+        onOpenCreatePlaylist={() => handleOpenCreatePlaylistModal()}
+        onDeleteCustomPlaylist={handleDeleteCustomPlaylist}
+        tracksCount={tracks.length}
+        offlineCount={tracks.filter((t) => t.isOffline || t.sourceType === 'local').length}
       />
 
-      {/* Playback Error Toast Alert */}
-      {playbackError && (
-        <div className="fixed top-16 right-5 z-50 flex items-center gap-3 bg-[#1F1F23] text-[#F4F4F0] px-4 py-3 rounded-xl shadow-2xl animate-in fade-in slide-in-from-top duration-200 max-w-md border border-white/10">
-          <AlertCircle size={18} className="text-[#E07A7A] flex-shrink-0" />
-          <div className="text-xs min-w-0 flex-1">
-            <p className="font-semibold text-white">Gagal Memutar Lagu</p>
-            <p className="text-zinc-400 text-[11px] truncate mt-0.5">{playbackError}</p>
-          </div>
-          <button
-            onClick={clearPlaybackError}
-            className="p-1.5 hover:bg-white/10 rounded-lg text-zinc-400 hover:text-white transition-colors flex-shrink-0 cursor-pointer"
-            title="Tutup Pesan"
-          >
-            <X size={15} />
-          </button>
-        </div>
-      )}
-
-      {/* Hidden Dual-Deck Audio Elements with CORS enabled */}
-      <audio ref={audioRefA} crossOrigin="anonymous" preload="auto" />
-      <audio ref={audioRefB} crossOrigin="anonymous" preload="auto" />
-
-      {/* Canvas Body: Left Sidebar (Library/Playlists Panel) + Right Main Card */}
-      <div className="flex-1 flex gap-3 px-3 pt-2 pb-3 overflow-hidden relative min-h-0">
-        {/* Sidebar: Dedicated Library & Playlists Panel */}
-        <Sidebar
-          currentFilter={filter}
-          onFilterChange={(newFilter) => {
-            setFilter(newFilter);
-            setSearchQuery('');
-            if (newFilter === 'offline') {
-              setActiveMainView('library');
-              setSelectedLibraryPlaylist('offline');
+      {/* 2. Main Right Column: TopBar + Content Area */}
+      <div className="flex-1 flex flex-col h-full overflow-hidden min-w-0 bg-[#000000]">
+        {/* Global Top Header Bar with Navigation Capsule, Search Bar & Window Controls */}
+        <TopBar
+          activeView={activeMainView}
+          navPage={desktopNavPage}
+          onSelectNavPage={setDesktopNavPage}
+          searchQuery={activeMainView === 'ytmusic' ? ytSearchQuery : searchQuery}
+          onSearchChange={(q) => {
+            if (activeMainView === 'ytmusic') {
+              setYtSearchQuery(q);
             } else {
-              setSelectedLibraryPlaylist(null);
+              setSearchQuery(q);
             }
           }}
-          tracks={tracks}
-          onOpenImportModal={openImportModalWithTab}
+          onSearchSubmit={(query) => {
+            const trimmed = query.trim();
+            if (trimmed) {
+              setYtSearchQuery(trimmed);
+              setDesktopNavPage('search');
+            }
+          }}
           userProfile={userProfile}
           onOpenAuthModal={() => setIsAuthModalOpen(true)}
           onOpenSettings={() => setIsSettingsModalOpen(true)}
-          activeView={activeMainView}
-          onViewChange={(view) => {
-            if (view === 'library') {
-              setSearchQuery('');
-              setSelectedLibraryPlaylist(null);
-            }
-            setActiveMainView(view);
-          }}
-          ytSubTab={ytSubTab}
-          onYtSubTabChange={setYtSubTab}
-          customPlaylists={customPlaylists}
-          activeCustomPlaylistId={activeCustomPlaylistId}
-          onSelectCustomPlaylist={handleSelectCustomPlaylist}
-          onOpenCreatePlaylist={() => handleOpenCreatePlaylistModal()}
-          onDeleteCustomPlaylist={handleDeleteCustomPlaylist}
-          onDownloadBatch={handleStartBatchDownload}
-          isQueueOpen={isQueueOpen}
-          onToggleQueue={() => setIsQueueOpen((prev) => !prev)}
+          onOpenEqualizer={() => setIsEqualizerOpen(true)}
+          onOpenSyncQr={() => setIsGlobalSyncQrOpen(true)}
+          canGoBack={Boolean(
+            navHistory.length > 0 ||
+            desktopNavPage !== 'foryou' ||
+            activeMainView === 'custom_playlist' ||
+            (activeMainView === 'library' && selectedLibraryPlaylist !== null)
+          )}
+          onHistoryBack={handleHistoryBack}
+          titleOverride={
+            desktopNavPage === 'album'
+              ? selectedAlbum?.title || 'Album'
+              : desktopNavPage === 'artist'
+              ? selectedArtist?.name || 'Artis'
+              : activeMainView === 'custom_playlist'
+              ? activeCustomPlaylist?.name || 'Playlist'
+              : activeMainView === 'library' && selectedLibraryPlaylist === 'all'
+              ? 'Semua Lagu'
+              : activeMainView === 'library' && selectedLibraryPlaylist === 'offline'
+              ? 'Tersimpan Offline'
+              : undefined
+          }
         />
 
-        {/* Main Content Island Card */}
-        <div className="flex-1 h-full rounded-[20px] bg-[#121215] border border-white/[0.08] shadow-2xl overflow-hidden flex flex-col relative min-w-0">
-          <div className="flex flex-1 overflow-hidden relative">
-            <div className="flex-1 overflow-hidden relative flex flex-col">
-            {activeMainView === 'stage' ? (
-              <LiveStageView
-                currentTrack={currentTrack}
-                isPlaying={isPlaying}
-                onTogglePlay={handleTogglePlay}
-                onNext={handleNext}
-                onPrev={handlePrev}
-                analyserNode={analyserRef.current}
-                upcomingTrack={(() => {
-                  const nextIdx = getNextIndex();
-                  return nextIdx !== null ? queue[nextIdx] : null;
-                })()}
-                onOpenEqualizer={() => setIsEqualizerOpen(true)}
-                onOpenQueue={() => setIsQueueOpen(true)}
-                onStartDownload={startDownload}
-                onOpenAddToPlaylist={(t) => handleOpenAddToPlaylistModal([t.id])}
-              />
-            ) : activeMainView === 'ytmusic' ? (
-              <YTMusicView
-                userProfile={userProfile}
-                onOpenAuthModal={() => setIsAuthModalOpen(true)}
-                onPlayTrack={handlePlayExternalTrack}
-                onPlayPlaylist={handlePlayPlaylist}
-                onPlayShuffled={handlePlayPlaylistShuffled}
-                onPlayNext={handlePlayNext}
-                onAddTracksToQueue={handleAddToQueue}
-                onStartDownload={startDownload}
-                onDownloadBatch={handleStartBatchDownload}
-                onOpenAddToPlaylistModal={handleAddExternalTracksToPlaylist}
-                activeTab={ytSubTab}
-                onTabChange={setYtSubTab}
-                externalSearchQuery={ytSearchQuery}
-                onExternalSearchChange={setYtSearchQuery}
-                customPlaylists={customPlaylists}
-                libraryTracks={tracks}
-                listeningHistory={listeningHistory}
-                onSelectCustomPlaylist={handleSelectCustomPlaylist}
-                onViewChange={setActiveMainView}
-                dynamicLighting={settings.dynamicLighting}
-                activeColor={coverColors.primary}
-              />
-            ) : activeMainView === 'custom_playlist' ? (
-              <TrackList
-                tracks={customPlaylistTracks}
-                currentTrack={currentTrack}
-                isPlaying={isPlaying}
-                searchQuery={searchQuery}
-                onSearchChange={setSearchQuery}
-                onSelectTrack={handleSelectTrack}
-                onPlayPlaylist={handlePlayPlaylist}
-                onPlayShuffled={handlePlayPlaylistShuffled}
-                onPlayNext={handlePlayNext}
-                onRemoveTrack={handleRemoveTrackFromActiveView}
-                onRemoveTracks={handleRemoveTracksFromActiveView}
-                onStartDownload={startDownload}
-                onDownloadBatch={handleStartBatchDownload}
-                onAddTracksToQueue={handleAddToQueue}
-                onOpenImportModal={openImportModalWithTab}
-                currentFilter={filter}
-                customPlaylist={activeCustomPlaylist}
-                onDeleteCustomPlaylist={handleDeleteCustomPlaylist}
-                onOpenAddToPlaylistModal={handleOpenAddToPlaylistModal}
-                onBackToLibrary={() => {
-                  setActiveMainView('library');
-                  setSelectedLibraryPlaylist(null);
-                }}
-                onNavigateToDiscover={() => {
-                  setActiveMainView('ytmusic');
-                  setYtSubTab('search');
-                }}
-                onNavigateToHome={() => {
-                  setActiveMainView('ytmusic');
-                  setYtSubTab('playlists');
-                }}
-                dynamicLighting={settings.dynamicLighting}
-              />
-            ) : activeMainView === 'library' && selectedLibraryPlaylist === null ? (
-              <LibraryGridView
-                tracks={tracks}
-                customPlaylists={customPlaylists}
-                currentTrack={currentTrack}
-                isPlaying={isPlaying}
-                onSelectPlaylist={(plId) => {
-                  if (plId === 'all') {
-                    setSelectedLibraryPlaylist('all');
-                    setFilter('all');
-                  } else if (plId === 'offline') {
-                    setSelectedLibraryPlaylist('offline');
-                    setFilter('offline');
-                  } else {
-                    handleSelectCustomPlaylist(plId);
-                  }
-                }}
-                onPlayPlaylist={handlePlayPlaylist}
-                onOpenCreatePlaylist={() => handleOpenCreatePlaylistModal()}
-                onOpenImportModal={openImportModalWithTab}
-                onDeleteCustomPlaylist={handleDeleteCustomPlaylist}
-                searchQuery={searchQuery}
-              />
-            ) : (
-              <TrackList
-                tracks={
-                  selectedLibraryPlaylist === 'offline'
-                    ? tracks.filter((t) => t.isOffline || t.sourceType === 'local')
-                    : filteredTracks
-                }
-                currentTrack={currentTrack}
-                isPlaying={isPlaying}
-                searchQuery={searchQuery}
-                onSearchChange={setSearchQuery}
-                onSelectTrack={handleSelectTrack}
-                onPlayPlaylist={handlePlayPlaylist}
-                onPlayShuffled={handlePlayPlaylistShuffled}
-                onPlayNext={handlePlayNext}
-                onRemoveTrack={handleRemoveTrackFromActiveView}
-                onRemoveTracks={handleRemoveTracksFromActiveView}
-                onStartDownload={startDownload}
-                onDownloadBatch={handleStartBatchDownload}
-                onAddTracksToQueue={handleAddToQueue}
-                onOpenImportModal={openImportModalWithTab}
-                currentFilter={selectedLibraryPlaylist === 'offline' ? 'offline' : filter}
-                onOpenAddToPlaylistModal={handleOpenAddToPlaylistModal}
-                onBackToLibrary={() => setSelectedLibraryPlaylist(null)}
-                onNavigateToDiscover={() => {
-                  setActiveMainView('ytmusic');
-                  setYtSubTab('search');
-                }}
-                onNavigateToHome={() => {
-                  setActiveMainView('ytmusic');
-                  setYtSubTab('playlists');
-                }}
-                dynamicLighting={settings.dynamicLighting}
-              />
-            )}
+        {/* Playback Error Toast Alert */}
+        {playbackError && (
+          <div className="fixed top-16 right-5 z-50 flex items-center gap-3 bg-[#18181B] text-[#FFFFFF] px-4 py-3 rounded-2xl shadow-2xl animate-in fade-in slide-in-from-top duration-200 max-w-md">
+            <AlertCircle size={18} className="text-[#E05252] flex-shrink-0" />
+            <div className="text-xs min-w-0 flex-1">
+              <p className="font-semibold text-white">Gagal Memutar Lagu</p>
+              <p className="text-[#8E8E93] text-[11px] truncate mt-0.5">{playbackError}</p>
+            </div>
+            <button
+              onClick={clearPlaybackError}
+              className="p-1.5 hover:bg-white/10 rounded-lg text-[#8E8E93] hover:text-white transition-colors flex-shrink-0 cursor-pointer"
+              title="Tutup Pesan"
+            >
+              <X size={15} />
+            </button>
           </div>
+        )}
 
-          {/* Contextual Overview Panel */}
-          {isOverviewOpen && (
-            <PlaylistOverviewPanel
-              currentTrack={currentTrack}
-              activePlaylistTitle={
-                activeMainView === 'custom_playlist' && activeCustomPlaylist
-                  ? activeCustomPlaylist.name
-                  : activeMainView === 'library'
-                  ? 'Koleksi Library'
-                  : 'YouTube Music'
-              }
-              userProfile={userProfile}
-              isOpen={isOverviewOpen}
-              onClose={() => setIsOverviewOpen(false)}
-              trackCount={queue.length > 0 ? queue.length : tracks.length}
-              dynamicLighting={settings.dynamicLighting}
-              upcomingTrack={(() => {
-                const nextIdx = getNextIndex();
-                return nextIdx !== null ? queue[nextIdx] : null;
-              })()}
-              onPlayUpcoming={handleNext}
-              onOpenQueue={() => setIsQueueOpen(true)}
-              liveDuration={duration}
-              onStartDownload={startDownload}
-              onOpenAddToPlaylistModal={() => {
-                if (currentTrack) handleOpenAddToPlaylistModal([currentTrack.id]);
-              }}
-              onNavigateToArtist={(artist) => {
-                setActiveMainView('ytmusic');
-                setYtSubTab('search');
-                setYtSearchQuery(artist);
-              }}
-            />
-          )}
+        {/* Hidden Dual-Deck Audio Elements with CORS enabled */}
+        <audio ref={audioRefA} crossOrigin="anonymous" preload="auto" />
+        <audio ref={audioRefB} crossOrigin="anonymous" preload="auto" />
+
+        {/* Canvas Body: Edge-to-Edge Pure Monolith Layout (Matching Figma Desktop) */}
+        <div className="flex-1 flex overflow-hidden relative min-h-0 bg-[#000000]">
+          {/* Main Content Viewport */}
+          <div className="flex-1 h-full overflow-hidden flex flex-col relative min-w-0">
+            <div className="flex flex-1 overflow-hidden relative">
+              <div className="flex-1 overflow-hidden relative flex flex-col">
+                {desktopNavPage === 'album' && selectedAlbum ? (
+                  <DesktopAlbumView
+                    album={selectedAlbum}
+                    currentTrack={currentTrack}
+                    isPlaying={isPlaying}
+                    onBack={handleHistoryBack}
+                    onPlayTrack={handlePlayExternalTrack}
+                    onPlayAll={(albumTracks, startIndex) => {
+                      handlePlayPlaylist(albumTracks, startIndex);
+                    }}
+                    onShuffle={(albumTracks) => {
+                      handlePlayPlaylistShuffled(albumTracks);
+                    }}
+                    onSelectArtist={(artistName, artistId) => {
+                      handleSelectArtist(artistName, artistId);
+                    }}
+                    onSelectAlbum={handleSelectAlbum}
+                    onStartDownload={startDownload}
+                    onDownloadBatch={handleStartBatchDownload}
+                    onOpenAddToPlaylistModal={handleOpenAddToPlaylistModal}
+                    onPlayNext={handlePlayNext}
+                    onAddTracksToQueue={handleAddToQueue}
+                  />
+                ) : desktopNavPage === 'artist' && selectedArtist ? (
+                  <DesktopArtistView
+                    artistName={selectedArtist.name}
+                    artistBrowseId={selectedArtist.browseId}
+                    artistThumbnailUrl={selectedArtist.thumbnailUrl}
+                    currentTrack={currentTrack}
+                    isPlaying={isPlaying}
+                    onBack={handleHistoryBack}
+                    onPlayTrack={handlePlayExternalTrack}
+                    onPlayAll={(artistTracks, startIndex) => {
+                      handlePlayPlaylist(artistTracks, startIndex);
+                    }}
+                    onSelectAlbum={handleSelectAlbum}
+                    onSelectArtist={(name, browseId, thumb) => {
+                      handleSelectArtist(name, browseId, thumb);
+                    }}
+                    onStartDownload={startDownload}
+                    onOpenAddToPlaylistModal={handleOpenAddToPlaylistModal}
+                    onPlayNext={handlePlayNext}
+                    onAddTracksToQueue={handleAddToQueue}
+                  />
+                ) : desktopNavPage === 'search' ? (
+                  <DesktopSearchView
+                    initialQuery={ytSearchQuery || searchQuery}
+                    onQueryChange={(q) => {
+                      setYtSearchQuery(q);
+                      setSearchQuery(q);
+                    }}
+                    onPlayTrack={handlePlayExternalTrack}
+                    onPlayPlaylist={handlePlayPlaylist}
+                    onStartDownload={startDownload}
+                    onSelectAlbum={(alb, originQ) => handleSelectAlbum(alb, originQ)}
+                    onSelectArtist={(name, browseId, thumb, originQ) =>
+                      handleSelectArtist(name, browseId, thumb, originQ)
+                    }
+                    onOpenAddToPlaylistModal={handleOpenAddToPlaylistModal}
+                    onPlayNext={handlePlayNext}
+                    onAddTracksToQueue={handleAddToQueue}
+                  />
+                ) : desktopNavPage === 'foryou' ? (
+                  <ForYouHomeView
+                    tracks={tracks}
+                    currentTrack={currentTrack}
+                    isPlaying={isPlaying}
+                    onPlayTrack={handlePlayExternalTrack}
+                    onPlayPlaylist={handlePlayPlaylist}
+                    onStartDownload={startDownload}
+                    onSelectAlbum={handleSelectAlbum}
+                    onSelectArtist={handleSelectArtist}
+                    onOpenAddToPlaylistModal={handleOpenAddToPlaylistModal}
+                    onPlayNext={handlePlayNext}
+                    onAddTracksToQueue={handleAddToQueue}
+                    onNavigateToSongs={() => {
+                      setDesktopNavPage('songs');
+                      setActiveMainView('library');
+                      setSelectedLibraryPlaylist('all');
+                      setFilter('all');
+                    }}
+                    onNavigateToStage={() => {
+                      setActiveMainView('stage');
+                    }}
+                    onOpenEqualizer={() => setIsEqualizerOpen(true)}
+                    activeSubTab={forYouSubTab}
+                    onSelectSubTab={(tab) => {
+                      setForYouSubTab(tab);
+                      if (tab === 'radio' || tab === 'videos') {
+                        setActiveMainView('stage');
+                      } else if (tab === 'spatial') {
+                        setIsEqualizerOpen(true);
+                      }
+                    }}
+                    customPlaylists={customPlaylists}
+                  />
+                ) : activeMainView === 'stage' ? (
+                  <LiveStageView
+                    currentTrack={currentTrack}
+                    isPlaying={isPlaying}
+                    onTogglePlay={handleTogglePlay}
+                    onNext={handleNext}
+                    onPrev={handlePrev}
+                    analyserNode={analyserRef.current}
+                    upcomingTrack={(() => {
+                      const nextIdx = getNextIndex();
+                      return nextIdx !== null ? queue[nextIdx] : null;
+                    })()}
+                    onOpenEqualizer={() => setIsEqualizerOpen(true)}
+                    onOpenQueue={() => setIsQueueOpen(true)}
+                    onStartDownload={startDownload}
+                    onOpenAddToPlaylist={(t) => handleOpenAddToPlaylistModal([t.id], [t])}
+                  />
+                ) : desktopNavPage === 'library' && selectedLibraryPlaylist === null ? (
+                  <LibraryGridView
+                    tracks={tracks}
+                    customPlaylists={customPlaylists}
+                    currentTrack={currentTrack}
+                    isPlaying={isPlaying}
+                    onSelectPlaylist={(plId) => {
+                      if (plId === 'all') {
+                        setSelectedLibraryPlaylist('all');
+                        setFilter('all');
+                        setDesktopNavPage('songs');
+                      } else if (plId === 'offline') {
+                        setSelectedLibraryPlaylist('offline');
+                        setFilter('offline');
+                        setDesktopNavPage('songs');
+                      } else {
+                        handleSelectCustomPlaylist(plId);
+                        setDesktopNavPage('songs');
+                      }
+                    }}
+                    onPlayPlaylist={handlePlayPlaylist}
+                    onOpenCreatePlaylist={() => handleOpenCreatePlaylistModal()}
+                    onOpenImportModal={openImportModalWithTab}
+                    onDeleteCustomPlaylist={handleDeleteCustomPlaylist}
+                    searchQuery={searchQuery}
+                  />
+                ) : desktopNavPage === 'songs' || activeMainView === 'custom_playlist' || selectedLibraryPlaylist !== null ? (
+                  <TrackList
+                    tracks={displayedTrackListTracks}
+                    batchProgress={batchProgress}
+                    currentTrack={currentTrack}
+                    isPlaying={isPlaying}
+                    searchQuery={searchQuery}
+                    onSearchChange={setSearchQuery}
+                    onSelectTrack={handleSelectTrack}
+                    onPlayPlaylist={handlePlayPlaylist}
+                    onPlayShuffled={handlePlayPlaylistShuffled}
+                    onPlayNext={handlePlayNext}
+                    onRemoveTrack={handleRemoveTrackFromActiveView}
+                    onRemoveTracks={handleRemoveTracksFromActiveView}
+                    onStartDownload={startDownload}
+                    onDownloadBatch={handleStartBatchDownload}
+                    onAddTracksToQueue={handleAddToQueue}
+                    onOpenImportModal={openImportModalWithTab}
+                    currentFilter={selectedLibraryPlaylist === 'offline' ? 'offline' : filter}
+                    customPlaylist={activeCustomPlaylist}
+                    onDeleteCustomPlaylist={handleDeleteCustomPlaylist}
+                    onOpenAddToPlaylistModal={handleOpenAddToPlaylistModal}
+                    onBackToLibrary={() => {
+                      setDesktopNavPage('foryou');
+                      setActiveMainView('ytmusic');
+                    }}
+                    onNavigateToDiscover={() => {
+                      setDesktopNavPage('foryou');
+                      setActiveMainView('ytmusic');
+                    }}
+                    onNavigateToHome={() => {
+                      setDesktopNavPage('foryou');
+                      setActiveMainView('ytmusic');
+                    }}
+                    dynamicLighting={settings.dynamicLighting}
+                  />
+                ) : (
+                  <YTMusicView
+                    userProfile={userProfile}
+                    onOpenAuthModal={() => setIsAuthModalOpen(true)}
+                    onPlayTrack={handlePlayExternalTrack}
+                    onPlayPlaylist={handlePlayPlaylist}
+                    onPlayShuffled={handlePlayPlaylistShuffled}
+                    onPlayNext={handlePlayNext}
+                    onAddTracksToQueue={handleAddToQueue}
+                    onStartDownload={startDownload}
+                    onDownloadBatch={handleStartBatchDownload}
+                    onOpenAddToPlaylistModal={handleAddExternalTracksToPlaylist}
+                    activeTab={ytSubTab}
+                    onTabChange={setYtSubTab}
+                    externalSearchQuery={ytSearchQuery}
+                    onExternalSearchChange={setYtSearchQuery}
+                    customPlaylists={customPlaylists}
+                    libraryTracks={tracks}
+                    listeningHistory={listeningHistory}
+                    onSelectCustomPlaylist={handleSelectCustomPlaylist}
+                    onViewChange={setActiveMainView}
+                    dynamicLighting={settings.dynamicLighting}
+                    activeColor={coverColors.primary}
+                  />
+                )}
+              </div>
+
+              {/* Right Sidebar Overview Panel (Optional / Toggleable) */}
+              {isOverviewOpen && (
+                <PlaylistOverviewPanel
+                  currentTrack={currentTrack}
+                  activePlaylistTitle={
+                    activeMainView === 'custom_playlist' && activeCustomPlaylist
+                      ? activeCustomPlaylist.name
+                      : activeMainView === 'library'
+                      ? 'Koleksi Library'
+                      : 'YouTube Music'
+                  }
+                  userProfile={userProfile}
+                  isOpen={true}
+                  onClose={() => setIsOverviewOpen(false)}
+                  trackCount={queue.length > 0 ? queue.length : tracks.length}
+                  dynamicLighting={settings.dynamicLighting}
+                  upcomingTrack={upcomingTrackMemo}
+                  queue={queue}
+                  currentTrackIndex={currentTrackIndex}
+                  onSelectTrackIndex={(idx) => playTrackAtIndex(idx)}
+                  onPlayUpcoming={handleNext}
+                  onOpenQueue={() => setIsQueueOpen(true)}
+                  liveDuration={duration}
+                  onStartDownload={startDownload}
+                  onOpenAddToPlaylistModal={() => {
+                    if (currentTrack) handleOpenAddToPlaylistModal([currentTrack.id], [currentTrack]);
+                  }}
+                  onNavigateToArtist={(artist) => {
+                    handleSelectArtist(artist);
+                  }}
+                  isPlaying={isPlaying}
+                  onTogglePlay={handleTogglePlay}
+                  onNext={handleNext}
+                  onPrev={handlePrev}
+                  currentTime={currentTime}
+                  duration={duration}
+                  onSeek={seek}
+                  isShuffle={isShuffle}
+                  onToggleShuffle={toggleShuffle}
+                  onToggleFullscreen={() => setIsFullscreenPlayerOpen(true)}
+                  romanizeLyrics={settings.lyrics?.romanize ?? true}
+                  romanizeMode={settings.lyrics?.romanizeMode || 'sub'}
+                  onToggleRomanize={handleToggleRomanizeLyrics}
+                />
+              )}
+            </div>
+          </div>
         </div>
       </div>
-    </div>
+      </div>
 
-      {/* Juxtopposed Floating Player Dock */}
-      <div className="fixed bottom-4 left-6 right-6 max-w-7xl mx-auto z-40 pointer-events-auto">
+      {/* 2. Bottom Static Player Bar (Spotify Desktop Style) */}
+      {!isFullscreenPlayerOpen && (
         <PlayerBar
           currentTrack={currentTrack}
           isPlaying={isPlaying}
@@ -1484,10 +2164,36 @@ export function App() {
           onToggleEqualizer={() => setIsEqualizerOpen((prev) => !prev)}
           onToggleQueue={() => setIsQueueOpen((prev) => !prev)}
           isOverviewOpen={isOverviewOpen}
-          onToggleOverview={() => setIsOverviewOpen((prev) => !prev)}
+          onToggleOverview={() => {
+            // Toggles fullscreen player or sidebar player
+            setIsOverviewOpen((prev) => !prev);
+          }}
+          onSelectArtist={(artist) => handleSelectArtist(artist)}
           onStartDownload={startDownload}
         />
-      </div>
+      )}
+
+      {/* Fullscreen Karaoke Player matching Figma Node 5246:34440 */}
+      {isFullscreenPlayerOpen && (
+        <FullscreenPlayer
+          currentTrack={currentTrack}
+          isPlaying={isPlaying}
+          currentTime={currentTime}
+          duration={duration}
+          onTogglePlay={handleTogglePlay}
+          onNext={handleNext}
+          onPrev={handlePrev}
+          onSeek={seek}
+          isShuffle={isShuffle}
+          onToggleShuffle={toggleShuffle}
+          onClose={() => setIsFullscreenPlayerOpen(false)}
+          queue={queue}
+          onSelectTrack={(t) => handleSelectTrack(t.id)}
+          romanizeLyrics={settings.lyrics?.romanize ?? true}
+          romanizeMode={settings.lyrics?.romanizeMode || 'sub'}
+          onToggleRomanize={handleToggleRomanizeLyrics}
+        />
+      )}
 
       {/* Slide-out Queue Drawer */}
       <QueueDrawer
@@ -1519,7 +2225,7 @@ export function App() {
 
       {/* Floating Batch Download Progress Pill */}
       {batchProgress && (
-        <div className="fixed bottom-28 right-8 z-40 bg-[#18181D]/95 border border-white/[0.08] text-white px-4 py-3 rounded-[16px] shadow-2xl backdrop-blur-xl flex items-center gap-3.5 max-w-sm animate-in fade-in slide-in-from-bottom duration-200">
+        <div className="fixed bottom-28 right-8 z-40 bg-[#18181B]/95 text-white px-4 py-3 rounded-[16px] shadow-2xl backdrop-blur-xl flex items-center gap-3.5 max-w-sm animate-in fade-in slide-in-from-bottom duration-200">
           <div className="w-9 h-9 rounded-[10px] bg-white/10 flex items-center justify-center flex-shrink-0 text-white">
             <Download size={17} className={batchProgress.active ? 'animate-bounce text-white' : ''} />
           </div>
@@ -1528,18 +2234,18 @@ export function App() {
               <span className="font-semibold text-white truncate">
                 {batchProgress.active ? 'Mengunduh Playlist...' : 'Unduhan Selesai'}
               </span>
-              <span className="text-zinc-400 font-mono text-[11px] ml-2 flex-shrink-0">
+              <span className="text-[#8E8E93] font-mono text-[11px] ml-2 flex-shrink-0">
                 {batchProgress.completed}/{batchProgress.total} ({batchProgress.overallPercent}%)
               </span>
             </div>
-            <div className="w-full bg-zinc-800 h-1.5 rounded-full overflow-hidden">
+            <div className="w-full bg-[#242428] h-1.5 rounded-full overflow-hidden">
               <div
-                className="bg-blue-500 h-full transition-all duration-300 rounded-full"
+                className="bg-white h-full transition-all duration-300 rounded-full"
                 style={{ width: `${batchProgress.overallPercent}%` }}
               />
             </div>
             {batchProgress.currentTitle && (
-              <p className="text-[10px] text-zinc-400 truncate mt-1">
+              <p className="text-[10px] text-[#8E8E93] truncate mt-1">
                 {batchProgress.currentTitle}
               </p>
             )}
@@ -1547,7 +2253,7 @@ export function App() {
           {batchProgress.active && (
             <button
               onClick={cancelBatchDownload}
-              className="p-1.5 hover:bg-white/10 text-zinc-400 hover:text-white rounded-[6px] transition-colors flex-shrink-0 cursor-pointer"
+              className="p-1.5 hover:bg-white/10 text-[#8E8E93] hover:text-white rounded-[6px] transition-colors flex-shrink-0 cursor-pointer"
               title="Batalkan Unduhan"
             >
               <X size={15} />
@@ -1558,8 +2264,8 @@ export function App() {
 
       {/* Toast Alert */}
       {toastMessage && (
-        <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 bg-[#18181D]/95 border border-white/[0.08] text-white px-5 py-2.5 rounded-full shadow-2xl backdrop-blur-xl flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom duration-200 pointer-events-none">
-          <CheckCircle2 size={16} className="text-zinc-300 flex-shrink-0" />
+        <div className="fixed bottom-28 left-1/2 -translate-x-1/2 z-50 bg-[#18181B]/95 text-white px-5 py-2.5 rounded-full shadow-2xl backdrop-blur-xl flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom duration-200 pointer-events-none">
+          <CheckCircle2 size={16} className="text-[#8E8E93] flex-shrink-0" />
           <span className="text-xs font-semibold text-white">{toastMessage}</span>
         </div>
       )}
@@ -1598,6 +2304,8 @@ export function App() {
           setIsEqualizerOpen(true);
         }}
         previewColors={{ primary: coverColors.primary, secondary: coverColors.secondary }}
+        audioSampleRate={audioSampleRate}
+        activeStreamInfo={activeStreamInfo}
       />
 
       {/* Custom Playlist Modal */}
@@ -1608,7 +2316,14 @@ export function App() {
         onCreatePlaylist={handleCreatePlaylist}
         onAddToPlaylist={handleAddToPlaylist}
         selectedTrackIds={playlistModalTargetTrackIds}
+        selectedTracks={playlistModalTargetTracks}
         initialMode={playlistModalMode}
+      />
+
+      {/* Direct Global Sync QR Modal */}
+      <SyncQrModal
+        isOpen={isGlobalSyncQrOpen}
+        onClose={() => setIsGlobalSyncQrOpen(false)}
       />
     </div>
   );

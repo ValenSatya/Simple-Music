@@ -22,13 +22,13 @@ export const TitleBar: React.FC = () => {
 
   return (
     <div
-      className="col-span-2 h-8 w-full bg-[#0B0B0C] flex items-center justify-between px-3 z-50 select-none app-drag"
+      className="col-span-2 h-8 w-full bg-[#000000] flex items-center justify-between px-3 z-50 select-none app-drag"
       aria-label="Title Bar"
     >
-      {/* Kiri: Nama aplikasi 12px --text-muted #8D8D93 */}
+      {/* Kiri: Nama aplikasi 12px text-muted #8E8E93 */}
       <div className="flex items-center gap-2">
-        <span className="text-xs font-normal text-[#8D8D93] tracking-normal">
-          AuraAudio
+        <span className="text-xs font-medium text-[#8E8E93] tracking-normal">
+          Simple Music
         </span>
       </div>
 
@@ -36,7 +36,7 @@ export const TitleBar: React.FC = () => {
       <div className="flex items-center app-no-drag">
         <button
           onClick={handleMinimize}
-          className="w-10 h-8 flex items-center justify-center text-[#8D8D93] hover:text-[#F4F4F0] hover:bg-[#1F1F23] transition-colors cursor-pointer"
+          className="w-10 h-8 flex items-center justify-center text-[#8E8E93] hover:text-[#FFFFFF] hover:bg-[#18181B] transition-colors cursor-pointer"
           aria-label="Minimalkan"
           title="Minimalkan"
         >
@@ -45,7 +45,7 @@ export const TitleBar: React.FC = () => {
 
         <button
           onClick={handleMaximize}
-          className="w-10 h-8 flex items-center justify-center text-[#8D8D93] hover:text-[#F4F4F0] hover:bg-[#1F1F23] transition-colors cursor-pointer"
+          className="w-10 h-8 flex items-center justify-center text-[#8E8E93] hover:text-[#FFFFFF] hover:bg-[#18181B] transition-colors cursor-pointer"
           aria-label="Maksimalkan"
           title="Maksimalkan"
         >
@@ -54,7 +54,7 @@ export const TitleBar: React.FC = () => {
 
         <button
           onClick={handleClose}
-          className="w-10 h-8 flex items-center justify-center text-[#8D8D93] hover:text-white hover:bg-[#E07A7A] transition-colors cursor-pointer"
+          className="w-10 h-8 flex items-center justify-center text-[#8E8E93] hover:text-white hover:bg-[#E05252] transition-colors cursor-pointer"
           aria-label="Tutup"
           title="Tutup"
         >

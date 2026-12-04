@@ -1,6 +1,7 @@
 import { spawn } from 'child_process';
 import * as fs from 'fs';
 import { getYtDlpPath } from './ytdlpHelper';
+import { YTMusicClient } from './ytMusicClient';
 
 export interface YouTubeInfo {
   id: string;
@@ -11,8 +12,15 @@ export interface YouTubeInfo {
   url: string;
 }
 
+export interface StreamQualityMeta {
+  formatId: string;
+  acodec: string;
+  abr: number;
+  asr: number;
+}
+
 export class YouTubeService {
-  private static urlCache: Map<string, { streamUrl: string; expiresAt: number }> = new Map();
+  private static urlCache: Map<string, { streamUrl: string; expiresAt: number; meta?: StreamQualityMeta }> = new Map();
   private static pendingPromises: Map<string, Promise<string>> = new Map();
 
   private static pruneCache(): void {
@@ -49,29 +57,66 @@ export class YouTubeService {
     if (!url) return;
     const videoId = this.extractVideoId(url);
     if (videoId) {
-      this.urlCache.delete(`https://www.youtube.com/watch?v=${videoId}`);
+      for (const key of Array.from(this.urlCache.keys())) {
+        if (key.includes(videoId)) {
+          this.urlCache.delete(key);
+        }
+      }
     }
-    this.urlCache.delete(url);
+    for (const key of Array.from(this.urlCache.keys())) {
+      if (key.startsWith(url)) {
+        this.urlCache.delete(key);
+      }
+    }
   }
 
-  private static runYtDlpStream(targetUrl: string, cookiesPath?: string): Promise<string> {
+  public static getStreamQuality(videoUrl: string, preferCodec: 'opus' | 'm4a' = 'opus'): StreamQualityMeta | null {
+    if (!videoUrl) return null;
+    const videoId = this.extractVideoId(videoUrl);
+    const targetUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : videoUrl;
+    const cached =
+      this.urlCache.get(`${targetUrl}::${preferCodec}`) ||
+      this.urlCache.get(`${videoUrl}::${preferCodec}`) ||
+      this.urlCache.get(`${targetUrl}::opus`) ||
+      this.urlCache.get(targetUrl);
+    return cached?.meta || null;
+  }
+
+  private static runYtDlpStream(
+    targetUrl: string,
+    cookiesPath?: string,
+    preferCodec: 'opus' | 'm4a' = 'opus',
+    forceIpv4: boolean = false
+  ): Promise<{ streamUrl: string; meta?: StreamQualityMeta }> {
     return new Promise((resolve, reject) => {
       const ytdl = getYtDlpPath();
+      // Select direct HTTPS progressive/DASH audio (excluding m3u8) sorted by highest bitrate & sample rate.
+      // Avoiding player_client=android,web prevents YouTube SABR skipping down to 22kHz itag 18.
+      const formatSelector =
+        preferCodec === 'm4a'
+          ? 'bestaudio[ext=m4a][protocol=https]/bestaudio[protocol=https]/bestaudio/best'
+          : 'bestaudio[protocol=https]/bestaudio[acodec^=opus]/bestaudio[ext=m4a]/bestaudio/best';
+
       const args = [
-        '-g',
+        '--print',
+        '%(format_id)s|%(acodec)s|%(abr)s|%(asr)s',
+        '--print',
+        '%(url)s',
         '-f',
-        'bestaudio[ext=m4a]/bestaudio/best',
+        formatSelector,
+        '-S',
+        preferCodec === 'm4a' ? 'abr,asr,aext:m4a' : 'abr,asr,acodec:opus',
         '--no-playlist',
         '--no-warnings',
-        '--force-ipv4',
-        '--no-cache-dir',
+        '--no-update',
         '--no-part',
-        '--prefer-free-formats',
         '--socket-timeout',
-        '8',
-        '--extractor-args',
-        'youtube:player_client=android,web',
+        '10',
       ];
+
+      if (forceIpv4) {
+        args.push('--force-ipv4');
+      }
 
       if (cookiesPath && fs.existsSync(cookiesPath)) {
         args.push('--cookies', cookiesPath);
@@ -112,10 +157,24 @@ export class YouTubeService {
         }
 
         const lines = stdout.trim().split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
-        if (lines.length === 0) {
+        const streamUrl = lines.find((l) => /^https?:\/\//i.test(l));
+        if (!streamUrl) {
           return reject(new Error('Tidak ada stream URL yang dikembalikan yt-dlp'));
         }
-        resolve(lines[0]);
+
+        let meta: StreamQualityMeta | undefined;
+        const metaLine = lines.find((l) => !/^https?:\/\//i.test(l) && l.includes('|'));
+        if (metaLine) {
+          const [formatId, acodec, abrRaw, asrRaw] = metaLine.split('|');
+          meta = {
+            formatId: formatId || 'unknown',
+            acodec: (acodec || 'unknown').split('.')[0],
+            abr: Math.round(parseFloat(abrRaw) || 0),
+            asr: Math.round(parseFloat(asrRaw) || 0),
+          };
+        }
+
+        resolve({ streamUrl, meta });
       });
 
       proc.on('error', (err) => {
@@ -127,7 +186,11 @@ export class YouTubeService {
     });
   }
 
-  public static async resolveStreamUrl(videoUrl: string, cookiesPath?: string): Promise<string> {
+  public static async resolveStreamUrl(
+    videoUrl: string,
+    cookiesPath?: string,
+    preferCodec: 'opus' | 'm4a' = 'opus'
+  ): Promise<string> {
     if (!videoUrl) return '';
 
     // Direct return for local or already direct CDN URLs
@@ -142,49 +205,51 @@ export class YouTubeService {
     // Extract video ID to canonicalize URL and avoid querying full playlists
     const videoId = this.extractVideoId(videoUrl);
     const targetUrl = videoId ? `https://www.youtube.com/watch?v=${videoId}` : videoUrl;
+    const cacheKey = `${targetUrl}::${preferCodec}`;
 
-    const cached = this.urlCache.get(targetUrl) || this.urlCache.get(videoUrl);
+    const cached = this.urlCache.get(cacheKey) || this.urlCache.get(`${videoUrl}::${preferCodec}`);
     if (cached && cached.expiresAt > Date.now()) {
       return cached.streamUrl;
     }
 
-    if (this.pendingPromises.has(targetUrl)) {
-      return this.pendingPromises.get(targetUrl)!;
+    if (this.pendingPromises.has(cacheKey)) {
+      return this.pendingPromises.get(cacheKey)!;
     }
 
     const promise = (async () => {
       try {
         // ALWAYS try WITHOUT cookies first: Public streams never need cookies, and browser
         // session cookies frequently trigger YouTube's "The page needs to be reloaded" bot shield.
-        let directUrl: string;
+        let resolved: { streamUrl: string; meta?: StreamQualityMeta };
         try {
-          directUrl = await this.runYtDlpStream(targetUrl);
+          resolved = await this.runYtDlpStream(targetUrl, undefined, preferCodec, false);
         } catch (firstErr: any) {
-          // If public resolution failed and user has cookies (e.g. member-only or age-restricted), retry with cookies
+          // Retry with cookies if present, or fallback to IPv4 if network failed
           if (cookiesPath && fs.existsSync(cookiesPath)) {
             console.warn('Public stream resolution failed, attempting with cookies:', firstErr.message);
-            directUrl = await this.runYtDlpStream(targetUrl, cookiesPath);
+            resolved = await this.runYtDlpStream(targetUrl, cookiesPath, preferCodec, false);
           } else {
-            throw firstErr;
+            resolved = await this.runYtDlpStream(targetUrl, undefined, preferCodec, true);
           }
         }
 
         // Cache for 5 hours across both canonical and original URL
         this.pruneCache();
         const cacheEntry = {
-          streamUrl: directUrl,
+          streamUrl: resolved.streamUrl,
+          meta: resolved.meta,
           expiresAt: Date.now() + 5 * 3600 * 1000,
         };
-        this.urlCache.set(targetUrl, cacheEntry);
-        this.urlCache.set(videoUrl, cacheEntry);
+        this.urlCache.set(cacheKey, cacheEntry);
+        this.urlCache.set(`${videoUrl}::${preferCodec}`, cacheEntry);
 
-        return directUrl;
+        return resolved.streamUrl;
       } finally {
-        this.pendingPromises.delete(targetUrl);
+        this.pendingPromises.delete(cacheKey);
       }
     })();
 
-    this.pendingPromises.set(targetUrl, promise);
+    this.pendingPromises.set(cacheKey, promise);
     return promise;
   }
 
@@ -274,8 +339,34 @@ export class YouTubeService {
 
     if (!title.trim()) return fallback;
 
-    const cleanArt = (artist || '').trim();
-    const cleanTit = (title || '').trim();
+    const cleanArt = (artist || '').replace(/\s*[-–—]?\s*Topic$/i, '').trim();
+    const cleanTit = (title || '')
+      .replace(/\s*[\(\[](Official\s*(Music\s*)?Video|Official\s*Audio|Music\s*Video|MV|M\/V|Lyric\s*Video|Visualizer|Lyrics)[\)\]]/gi, '')
+      .trim();
+
+    // Fast path: InnerTube YTMusic Songs search (<300ms) returns official studio audio tracks
+    try {
+      const ytMusicQuery = cleanArt ? `${cleanArt} ${cleanTit}` : cleanTit;
+      const songs = await YTMusicClient.search(ytMusicQuery);
+      if (songs && songs.length > 0) {
+        const lowerTitle = cleanTit.toLowerCase();
+        const match =
+          songs.find((s) => s.title.toLowerCase().includes(lowerTitle) || lowerTitle.includes(s.title.toLowerCase())) ||
+          songs[0];
+        if (match && match.id) {
+          return {
+            url: `https://www.youtube.com/watch?v=${match.id}`,
+            title: match.title || title,
+            artist: match.artist || artist,
+            duration: match.duration || 0,
+            foundStudio: true,
+          };
+        }
+      }
+    } catch {
+      // Fallback to yt-dlp Topic search below
+    }
+
     const query = cleanArt ? `${cleanArt} ${cleanTit} Topic` : `${cleanTit} Official Audio`;
 
     return new Promise((resolve) => {
@@ -285,6 +376,7 @@ export class YouTubeService {
         '-j',
         '--no-playlist',
         '--no-warnings',
+        '--no-update',
         `ytsearch5:${query}`,
       ];
 

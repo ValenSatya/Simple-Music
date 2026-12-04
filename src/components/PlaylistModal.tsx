@@ -1,14 +1,15 @@
 import React, { useState, useEffect } from 'react';
-import { CustomPlaylist } from '../types/music';
+import { CustomPlaylist, Track } from '../types/music';
 import { FolderPlus, ListMusic, X, Plus, Check } from 'lucide-react';
 
 interface PlaylistModalProps {
   isOpen: boolean;
   onClose: () => void;
   playlists: CustomPlaylist[];
-  onCreatePlaylist: (name: string, description?: string, trackIds?: string[]) => void;
-  onAddToPlaylist: (playlistId: string, trackIds: string[]) => void;
+  onCreatePlaylist: (name: string, description?: string, trackIds?: string[], tracks?: Track[]) => void;
+  onAddToPlaylist: (playlistId: string, trackIds: string[], tracks?: Track[]) => void;
   selectedTrackIds?: string[];
+  selectedTracks?: Track[];
   initialMode?: 'create' | 'add_to';
 }
 
@@ -19,6 +20,7 @@ export const PlaylistModal: React.FC<PlaylistModalProps> = ({
   onCreatePlaylist,
   onAddToPlaylist,
   selectedTrackIds = [],
+  selectedTracks = [],
   initialMode = 'create',
 }) => {
   const [mode, setMode] = useState<'create' | 'add_to'>(initialMode);
@@ -36,6 +38,8 @@ export const PlaylistModal: React.FC<PlaylistModalProps> = ({
 
   if (!isOpen) return null;
 
+  const resolvedTrackCount = Math.max(selectedTrackIds.length, selectedTracks.length);
+
   const handleCreate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!playlistName.trim()) return;
@@ -43,7 +47,8 @@ export const PlaylistModal: React.FC<PlaylistModalProps> = ({
     onCreatePlaylist(
       playlistName.trim(),
       playlistDescription.trim() || undefined,
-      selectedTrackIds
+      selectedTrackIds,
+      selectedTracks
     );
     setPlaylistName('');
     setPlaylistDescription('');
@@ -51,7 +56,7 @@ export const PlaylistModal: React.FC<PlaylistModalProps> = ({
   };
 
   const handleSelectPlaylist = (plId: string) => {
-    onAddToPlaylist(plId, selectedTrackIds);
+    onAddToPlaylist(plId, selectedTrackIds, selectedTracks);
     setAddedPlaylistId(plId);
     setTimeout(() => {
       setAddedPlaylistId(null);
@@ -77,8 +82,8 @@ export const PlaylistModal: React.FC<PlaylistModalProps> = ({
               <p className="text-xs text-[#8D8D93] mt-0.5">
                 {mode === 'create'
                   ? 'Simpan koleksi lagu kustom Anda sendiri'
-                  : selectedTrackIds.length > 0
-                  ? `Pilih playlist tujuan untuk ${selectedTrackIds.length} lagu`
+                  : resolvedTrackCount > 0
+                  ? `Pilih playlist tujuan untuk ${resolvedTrackCount} lagu`
                   : 'Pilih playlist tujuan'}
               </p>
             </div>
@@ -182,9 +187,9 @@ export const PlaylistModal: React.FC<PlaylistModalProps> = ({
               />
             </div>
 
-            {selectedTrackIds.length > 0 && (
+            {resolvedTrackCount > 0 && (
               <p className="text-[11px] text-[#8D8D93] bg-[#1F1F23] p-3 rounded-[8px]">
-                ✨ <strong className="text-[#F4F4F0]">{selectedTrackIds.length} lagu</strong> yang sedang dipilih akan otomatis dimasukkan ke playlist baru ini.
+                <strong className="text-[#F4F4F0]">{resolvedTrackCount} lagu</strong> yang sedang dipilih akan otomatis dimasukkan ke playlist baru ini.
               </p>
             )}
 

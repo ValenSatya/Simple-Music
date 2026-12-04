@@ -1,15 +1,15 @@
 @import "tailwindcss";
 
 :root {
-  /* Pure Neutral Dark Mode Tokens (Not #000000, High Contrast Grays) */
-  --bg: #0A0A0C;
-  --bg-canvas: #0A0A0C;
-  --bg-surface: #121215;
-  --bg-surface-elevated: #18181D;
-  --bg-surface-hover: #222228;
+  /* Pure Neutral Dark Mode Tokens - Pure OLED Black */
+  --bg: #000000;
+  --bg-canvas: #000000;
+  --bg-surface: #121214;
+  --bg-surface-elevated: #161618;
+  --bg-surface-hover: #242428;
   --bg-surface-active: #2A2A32;
-  --surface-player: #16161A;
-  --surface-high: #222228;
+  --surface-player: #121214;
+  --surface-high: #242428;
 
   --track: #27272A;
   --text: #FFFFFF;
@@ -85,12 +85,13 @@ button, input, select, textarea {
   backface-visibility: hidden;
 }
 
-/* Monospace font for timecodes & metrics */
+/* Clean modern Apple-style numeric typography */
 .font-mono,
 .font-mono * {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace !important;
+  font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, BlinkMacSystemFont, sans-serif !important;
   font-feature-settings: 'tnum';
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.015em;
 }
 
 /* Custom subtle scrollbars without borders */
@@ -137,4 +138,371 @@ input[type="range"] {
 
 .app-no-drag {
   -webkit-app-region: no-drag;
+}
+
+/* True Apple Liquid Glass Effect (Matching Figma Node Liquid Glass) */
+.liquid-glass {
+  background: rgba(30, 30, 36, 0.65);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65), inset 0 1px 1px rgba(255, 255, 255, 0.12);
+}
+
+.liquid-glass-active {
+  background: rgba(255, 255, 255, 0.16);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.18);
+}
+
+.liquid-glass-topbar {
+  background: rgba(10, 10, 14, 0.68);
+  backdrop-filter: blur(32px) saturate(190%);
+  -webkit-backdrop-filter: blur(32px) saturate(190%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.liquid-glass-dock {
+  background: rgba(20, 20, 24, 0.76);
+  backdrop-filter: blur(40px) saturate(190%);
+  -webkit-backdrop-filter: blur(40px) saturate(190%);
+  border: none;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85), inset 0 1px 1px rgba(255, 255, 255, 0.14);
+}
+
+/* Sidebar & Player Mini Waveform Equalizer Animations */
+@keyframes eq-bounce-1 {
+  0%, 100% { height: 4px; }
+  50% { height: 16px; }
+}
+@keyframes eq-bounce-2 {
+  0%, 100% { height: 14px; }
+  50% { height: 5px; }
+}
+@keyframes eq-bounce-3 {
+  0%, 100% { height: 7px; }
+  50% { height: 18px; }
+}
+@keyframes eq-bounce-4 {
+  0%, 100% { height: 15px; }
+  50% { height: 6px; }
+}
+.animate-eq-1 { animation: eq-bounce-1 0.8s ease-in-out infinite; }
+.animate-eq-2 { animation: eq-bounce-2 0.7s ease-in-out infinite 0.15s; }
+.animate-eq-3 { animation: eq-bounce-3 0.9s ease-in-out infinite 0.3s; }
+.animate-eq-4 { animation: eq-bounce-4 0.75s ease-in-out infinite 0.1s; }
+
+/* ============================================================
+   FLUID APPLE-STYLE ANIMATIONS & SLOW-MOVING LIVING GRADIENTS
+   ============================================================ */
+
+/* Slow-moving organic liquid mesh / ambient aura */
+@keyframes aura-flow-1 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  33% {
+    transform: translate3d(30px, 20px, 0) scale(1.14) rotate(10deg);
+  }
+  66% {
+    transform: translate3d(-20px, 35px, 0) scale(0.95) rotate(-8deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes aura-flow-2 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+  33% {
+    transform: translate3d(-35px, -25px, 0) scale(1.18) rotate(-14deg);
+  }
+  66% {
+    transform: translate3d(25px, -18px, 0) scale(0.92) rotate(12deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1) rotate(0deg);
+  }
+}
+
+@keyframes aura-flow-3 {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.55;
+  }
+  50% {
+    transform: translate3d(20px, -30px, 0) scale(1.25);
+    opacity: 0.85;
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+    opacity: 0.55;
+  }
+}
+
+@keyframes aura-backdrop-pulse {
+  0%, 100% {
+    transform: scale(1.22);
+    opacity: 0.32;
+  }
+  50% {
+    transform: scale(1.36) translate3d(0, -12px, 0);
+    opacity: 0.46;
+  }
+}
+
+.animate-aura-1 {
+  animation: aura-flow-1 24s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+.animate-aura-2 {
+  animation: aura-flow-2 30s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+.animate-aura-3 {
+  animation: aura-flow-3 20s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.animate-aura-backdrop {
+  animation: aura-backdrop-pulse 26s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+/* Apple Fluid Motion & Spring Transitions */
+.apple-spring {
+  transition-timing-function: cubic-bezier(0.25, 1, 0.5, 1) !important;
+}
+
+.apple-spring-fast {
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.apple-btn-press {
+  transition: transform 0.2s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.2s ease, background-color 0.2s ease;
+}
+.apple-btn-press:active {
+  transform: scale(0.92);
+}
+
+.apple-tab-press {
+  transition: all 0.25s cubic-bezier(0.25, 1, 0.5, 1);
+}
+.apple-tab-press:active {
+  transform: scale(0.94);
+}
+
+/* Tab content enter transition */
+@keyframes apple-tab-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-tab-enter {
+  animation: apple-tab-enter 0.3s cubic-bezier(0.25, 1, 0.5, 1) forwards;
+}
+
+/* Subtle breathing glow for active artwork / controls */
+@keyframes apple-glow-pulse {
+  0%, 100% {
+    filter: drop-shadow(0 16px 36px rgba(0, 0, 0, 0.5));
+  }
+  50% {
+    filter: drop-shadow(0 20px 48px rgba(0, 0, 0, 0.75));
+  }
+}
+.animate-apple-glow {
+  animation: apple-glow-pulse 6s ease-in-out infinite;
+}
+
+/* ============================================================
+   LIGHT THEME MODE (Snow Minimalist Monochrome)
+   Complies with DESIGN_RULES.md:
+   - Ultra-minimalist, zero border strokes / outlines
+   - Pure monochrome palette: crisp white surfaces, soft grays,
+     deep charcoal text, no neon/rainbow colors
+   - Preserves dynamic lighting & artwork colors
+   ============================================================ */
+html.theme-light,
+body.theme-light,
+.theme-light {
+  --bg: #FAFAFA;
+  --bg-canvas: #F4F4F5;
+  --bg-surface: #FFFFFF;
+  --bg-surface-elevated: #F4F4F5;
+  --bg-surface-hover: #E4E4E7;
+  --bg-surface-active: #D4D4D8;
+  --surface-player: #FFFFFF;
+  --surface-high: #E4E4E7;
+
+  --track: #E4E4E7;
+  --text: #09090B;
+  --text-secondary: #27272A;
+  --text-muted: #71717A;
+  --text-subtle: #A1A1AA;
+  color-scheme: light;
+}
+
+/* Background surfaces */
+.theme-light .bg-\[\#000000\],
+.theme-light .bg-black {
+  background-color: #FAFAFA !important;
+}
+
+.theme-light .bg-\[\#121214\],
+.theme-light .bg-\[\#141416\],
+.theme-light .bg-\[\#161618\],
+.theme-light .bg-\[\#17171A\] {
+  background-color: #FFFFFF !important;
+}
+
+.theme-light .bg-\[\#18181B\],
+.theme-light .bg-\[\#18181C\],
+.theme-light .bg-\[\#1C1C1E\],
+.theme-light .bg-\[\#1F1F23\],
+.theme-light .bg-\[\#242428\] {
+  background-color: #F0F0F2 !important;
+}
+
+.theme-light .bg-\[\#2A2A32\],
+.theme-light .bg-\[\#34343A\] {
+  background-color: #E4E4E7 !important;
+}
+
+/* Overlays & Translucencies */
+.theme-light .bg-white\/5,
+.theme-light .bg-white\/\[0\.05\],
+.theme-light .bg-white\/\[0\.08\] {
+  background-color: rgba(0, 0, 0, 0.04) !important;
+}
+
+.theme-light .bg-white\/10 {
+  background-color: rgba(0, 0, 0, 0.06) !important;
+}
+
+.theme-light .bg-white\/15,
+.theme-light .bg-white\/20,
+.theme-light .bg-white\/25 {
+  background-color: rgba(0, 0, 0, 0.10) !important;
+}
+
+.theme-light .hover\:bg-white\/5:hover {
+  background-color: rgba(0, 0, 0, 0.04) !important;
+}
+
+.theme-light .hover\:bg-white\/10:hover {
+  background-color: rgba(0, 0, 0, 0.07) !important;
+}
+
+.theme-light .hover\:bg-white\/15:hover {
+  background-color: rgba(0, 0, 0, 0.12) !important;
+}
+
+.theme-light .hover\:bg-\[\#1C1C1E\]:hover,
+.theme-light .hover\:bg-\[\#242428\]:hover {
+  background-color: #E4E4E7 !important;
+}
+
+/* Typography */
+.theme-light .text-white,
+.theme-light .text-\[\#FFFFFF\],
+.theme-light .text-\[\#F4F4F0\] {
+  color: #09090B !important;
+}
+
+.theme-light .text-\[\#8E8E93\],
+.theme-light .text-\[\#8D8D93\],
+.theme-light .text-\[\#A1A1AA\] {
+  color: #71717A !important;
+}
+
+.theme-light .text-\[\#52525B\] {
+  color: #A1A1AA !important;
+}
+
+.theme-light .text-white\/90 {
+  color: rgba(9, 9, 11, 0.90) !important;
+}
+
+.theme-light .text-white\/80 {
+  color: rgba(9, 9, 11, 0.80) !important;
+}
+
+.theme-light .text-white\/70 {
+  color: rgba(9, 9, 11, 0.70) !important;
+}
+
+.theme-light .text-white\/60 {
+  color: rgba(9, 9, 11, 0.60) !important;
+}
+
+.theme-light .text-white\/50,
+.theme-light .text-white\/40 {
+  color: rgba(9, 9, 11, 0.45) !important;
+}
+
+/* Fill colors */
+.theme-light .fill-white {
+  fill: #09090B !important;
+}
+
+/* Modals & Backdrops */
+.theme-light .bg-black\/75 {
+  background-color: rgba(0, 0, 0, 0.35) !important;
+}
+.theme-light .bg-black\/60 {
+  background-color: rgba(0, 0, 0, 0.25) !important;
+}
+
+/* Shadow adjustments */
+.theme-light .shadow-\[0_-4px_24px_rgba\(0\,0\,0\,0\.95\)\] {
+  box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.06) !important;
+}
+
+.theme-light .shadow-2xl {
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.08) !important;
+}
+
+/* Liquid Glass Light adaptation */
+.theme-light .liquid-glass {
+  background: rgba(255, 255, 255, 0.75) !important;
+  backdrop-filter: blur(28px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(180%) !important;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.06), inset 0 1px 1px rgba(255, 255, 255, 0.8) !important;
+}
+
+.theme-light .liquid-glass-dock {
+  background: rgba(255, 255, 255, 0.88) !important;
+  backdrop-filter: blur(40px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(40px) saturate(180%) !important;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.08) !important;
+}
+
+.theme-light .liquid-glass-topbar {
+  background: rgba(255, 255, 255, 0.82) !important;
+  backdrop-filter: blur(32px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(32px) saturate(180%) !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.05) !important;
+}
+
+/* Sideplayer & Overview light mode overrides */
+.theme-light aside.w-\[358px\] {
+  background-color: #FFFFFF !important;
+}
+
+.theme-light aside.w-\[358px\] .backdrop-blur-\[24px\] {
+  background-color: rgba(255, 255, 255, 0.45) !important;
+}
+
+.theme-light aside.w-\[358px\] .bg-gradient-to-t {
+  background: linear-gradient(to top, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0.6), transparent) !important;
 }

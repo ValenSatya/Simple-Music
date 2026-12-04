@@ -4,6 +4,7 @@ import * as url from 'url';
 import * as fs from 'fs';
 import * as path from 'path';
 import { YouTubeService } from './youtubeService';
+import type { DownloadManager } from './downloadManager';
 
 const keepAliveHttpsAgent = new https.Agent({
   keepAlive: true,
@@ -24,6 +25,61 @@ const keepAliveHttpAgent = new http.Agent({
 export class LocalStreamServer {
   private server: http.Server | null = null;
   private port: number = 45454;
+  private playlistTransferCallback?: (info: { count: number; clientIp: string }) => void;
+  private downloadManager: DownloadManager | null = null;
+
+  public setDownloadManager(dm: DownloadManager) {
+    this.downloadManager = dm;
+  }
+
+  public onPlaylistTransferred(callback: (info: { count: number; clientIp: string }) => void) {
+    this.playlistTransferCallback = callback;
+  }
+
+  private streamLocalFile(filePath: string, req: http.IncomingMessage, res: http.ServerResponse) {
+    if (!filePath || !fs.existsSync(filePath)) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('File not found');
+      return;
+    }
+
+    const stat = fs.statSync(filePath);
+    const fileSize = stat.size;
+    const range = req.headers.range;
+
+    const ext = path.extname(filePath).toLowerCase();
+    let contentType = 'audio/mpeg';
+    if (ext === '.wav') contentType = 'audio/wav';
+    else if (ext === '.ogg') contentType = 'audio/ogg';
+    else if (ext === '.flac') contentType = 'audio/flac';
+    else if (ext === '.m4a' || ext === '.mp4') contentType = 'audio/mp4';
+    else if (ext === '.webm') contentType = 'audio/webm';
+
+    if (range) {
+      const parts = range.replace(/bytes=/, '').split('-');
+      const start = parseInt(parts[0], 10);
+      const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+      const chunksize = end - start + 1;
+      const file = fs.createReadStream(filePath, { start, end });
+
+      res.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${fileSize}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': chunksize,
+        'Content-Type': contentType,
+      });
+
+      file.pipe(res);
+    } else {
+      res.writeHead(200, {
+        'Content-Length': fileSize,
+        'Content-Type': contentType,
+        'Accept-Ranges': 'bytes',
+      });
+
+      fs.createReadStream(filePath).pipe(res);
+    }
+  }
 
   private proxyRemoteStream(
     remoteUrl: string,
@@ -128,6 +184,42 @@ export class LocalStreamServer {
         const pathname = parsedUrl.pathname;
 
         try {
+          if (pathname === '/api/transfer-playlists') {
+            res.setHeader('Access-Control-Allow-Origin', '*');
+            res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
+            res.setHeader('Access-Control-Allow-Headers', 'Range, Content-Type');
+            res.setHeader('Content-Type', 'application/json');
+
+            let playlists: any[] = [];
+            try {
+              const diskPath = path.join(process.env.APPDATA || '', 'aura-audio-app', 'aura_playlists.json');
+              if (fs.existsSync(diskPath)) {
+                const raw = fs.readFileSync(diskPath, 'utf8');
+                playlists = JSON.parse(raw);
+              }
+            } catch (readErr) {
+              console.warn('[StreamServer] Error reading aura_playlists.json:', readErr);
+            }
+
+            const clientIp = req.socket.remoteAddress || 'Mobile';
+            if (this.playlistTransferCallback) {
+              this.playlistTransferCallback({ count: Array.isArray(playlists) ? playlists.length : 0, clientIp });
+            }
+
+            res.writeHead(200);
+            res.end(
+              JSON.stringify({
+                success: true,
+                app: 'SimpleMusic',
+                message: 'Semua playlist berhasil ditransfer',
+                count: Array.isArray(playlists) ? playlists.length : 0,
+                playlists: Array.isArray(playlists) ? playlists : [],
+                transferredAt: Date.now(),
+              })
+            );
+            return;
+          }
+
           if (pathname === '/stream-yt') {
             const targetUrl = parsedUrl.query.url as string;
             if (!targetUrl) {
@@ -136,23 +228,61 @@ export class LocalStreamServer {
               return;
             }
 
+            // Fast offline bypass: check if targetUrl or video ID is already downloaded locally
+            if (this.downloadManager) {
+              try {
+                const downloaded = this.downloadManager.getDownloadedItems();
+                const ytIdMatch = targetUrl.match(/(?:v=|\/embed\/|youtu\.be\/|\/v\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+                const targetId = ytIdMatch ? ytIdMatch[1] : targetUrl;
+
+                const match = downloaded.find((d) => {
+                  if (d.id === targetId || d.url === targetUrl) return true;
+                  if (targetId && d.url && d.url.includes(targetId)) return true;
+                  if (targetId && d.localPath && path.basename(d.localPath).includes(targetId)) return true;
+                  return false;
+                });
+
+                if (match && match.localPath && fs.existsSync(match.localPath)) {
+                  this.streamLocalFile(match.localPath, req, res);
+                  return;
+                }
+              } catch (e) {
+                console.warn('Error checking offline downloads in stream-yt:', e);
+              }
+            }
+
             try {
               const cookiesPath = path.join(process.env.APPDATA || '', 'aura-audio-app', 'yt_cookies.txt');
               const resolvedCookies = fs.existsSync(cookiesPath) ? cookiesPath : undefined;
+              const ua = (req.headers['user-agent'] || '').toString();
+              const isSafariMobile =
+                /(iPhone|iPad|iPod).*AppleWebKit/i.test(ua) && !/Chrome|CriOS|FxiOS|EdgiOS/i.test(ua);
+              const queryCodec = parsedUrl.query.codec as string | undefined;
+              const preferCodec: 'opus' | 'm4a' =
+                queryCodec === 'm4a' || isSafariMobile ? 'm4a' : 'opus';
+
               const directStreamUrl = await YouTubeService.resolveStreamUrl(
                 targetUrl,
-                resolvedCookies
+                resolvedCookies,
+                preferCodec
               );
 
               if (!directStreamUrl) {
                 throw new Error('Could not resolve stream URL for ' + targetUrl);
               }
 
+              const qualityMeta = YouTubeService.getStreamQuality(targetUrl, preferCodec);
+              if (qualityMeta) {
+                res.setHeader('X-Audio-Codec', qualityMeta.acodec);
+                res.setHeader('X-Audio-Bitrate', String(qualityMeta.abr));
+                res.setHeader('X-Audio-SampleRate', String(qualityMeta.asr));
+              }
+
               this.proxyRemoteStream(directStreamUrl, req, res, async () => {
                 console.warn('Stream 403/expired, retrying with fresh URL for:', targetUrl);
                 try {
                   YouTubeService.invalidateCache(targetUrl);
-                  const freshUrl = await YouTubeService.resolveStreamUrl(targetUrl, resolvedCookies);
+                  const freshUrl = await YouTubeService.resolveStreamUrl(targetUrl, resolvedCookies, preferCodec);
                   if (freshUrl) {
                     this.proxyRemoteStream(freshUrl, req, res);
                   }
@@ -179,50 +309,8 @@ export class LocalStreamServer {
             }
             this.proxyRemoteStream(targetUrl, req, res);
           } else if (pathname === '/local-file') {
-            // Serve local files with Range support
             const filePath = parsedUrl.query.path as string;
-            if (!filePath || !fs.existsSync(filePath)) {
-              res.writeHead(404, { 'Content-Type': 'text/plain' });
-              res.end('File not found');
-              return;
-            }
-
-            const stat = fs.statSync(filePath);
-            const fileSize = stat.size;
-            const range = req.headers.range;
-
-            const ext = path.extname(filePath).toLowerCase();
-            let contentType = 'audio/mpeg';
-            if (ext === '.wav') contentType = 'audio/wav';
-            else if (ext === '.ogg') contentType = 'audio/ogg';
-            else if (ext === '.flac') contentType = 'audio/flac';
-            else if (ext === '.m4a' || ext === '.mp4') contentType = 'audio/mp4';
-            else if (ext === '.webm') contentType = 'audio/webm';
-
-            if (range) {
-              const parts = range.replace(/bytes=/, '').split('-');
-              const start = parseInt(parts[0], 10);
-              const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
-              const chunksize = end - start + 1;
-              const file = fs.createReadStream(filePath, { start, end });
-
-              res.writeHead(206, {
-                'Content-Range': `bytes ${start}-${end}/${fileSize}`,
-                'Accept-Ranges': 'bytes',
-                'Content-Length': chunksize,
-                'Content-Type': contentType,
-              });
-
-              file.pipe(res);
-            } else {
-              res.writeHead(200, {
-                'Content-Length': fileSize,
-                'Content-Type': contentType,
-                'Accept-Ranges': 'bytes',
-              });
-
-              fs.createReadStream(filePath).pipe(res);
-            }
+            this.streamLocalFile(filePath, req, res);
           } else {
             res.writeHead(404, { 'Content-Type': 'text/plain' });
             res.end('Not Found');

@@ -141,23 +141,39 @@ export function extractColorsFromImage(imageUrl: string): Promise<ExtractedColor
         let primaryR = 107;
         let primaryG = 127;
         let primaryB = 148;
+        let secondaryR = 32;
+        let secondaryG = 38;
+        let secondaryB = 44;
 
         if (buckets.length > 0) {
           buckets.sort((a, b) => b.score - a.score);
           const chosen = buckets[0];
 
-          // Clamping to HSL per Section 7.1:
-          // Max saturation 55%, lightness 35% - 55%
+          // Natural vibrant saturation and balanced lightness
           const [h, s, l] = rgbToHsl(chosen.r, chosen.g, chosen.b);
-          const clampedS = Math.min(0.55, Math.max(0.2, s));
-          const clampedL = Math.min(0.55, Math.max(0.35, l));
+          const clampedS = Math.min(0.9, Math.max(0.35, s));
+          const clampedL = Math.min(0.62, Math.max(0.38, l));
           [primaryR, primaryG, primaryB] = hslToRgb(h, clampedS, clampedL);
-        }
 
-        // Secondary: --now x 0.3 for deep mood contrast
-        const secondaryR = Math.round(primaryR * 0.3);
-        const secondaryG = Math.round(primaryG * 0.3);
-        const secondaryB = Math.round(primaryB * 0.3);
+          // Find distinct secondary color from remaining buckets for rich multi-color ambient mesh
+          const secondBucket = buckets.find((b) => {
+            const [bh] = rgbToHsl(b.r, b.g, b.b);
+            return Math.abs(bh - h) > 0.1 && Math.abs(bh - h) < 0.9;
+          });
+
+          if (secondBucket) {
+            const [h2, s2, l2] = rgbToHsl(secondBucket.r, secondBucket.g, secondBucket.b);
+            const clampedS2 = Math.min(0.85, Math.max(0.35, s2));
+            const clampedL2 = Math.min(0.55, Math.max(0.3, l2));
+            [secondaryR, secondaryG, secondaryB] = hslToRgb(h2, clampedS2, clampedL2);
+          } else {
+            // Elegant analogous harmonic shift (+30 degrees)
+            const h2 = (h + 0.08) % 1;
+            const s2 = Math.min(0.8, Math.max(0.4, s * 0.9));
+            const l2 = Math.min(0.52, Math.max(0.32, l * 0.85));
+            [secondaryR, secondaryG, secondaryB] = hslToRgb(h2, s2, l2);
+          }
+        }
 
         const result: ExtractedColors = {
           primary: `rgb(${primaryR}, ${primaryG}, ${primaryB})`,

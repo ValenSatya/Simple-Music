@@ -90,28 +90,48 @@ export class DownloadManager {
     );
   }
 
-  public isDownloaded(id: string): boolean {
-    const item = this.downloads.get(id);
+  public isDownloaded(id: string, url?: string): boolean {
+    const item = this.getDownloadItem(id, url);
     return !!(item && item.status === 'completed' && item.localPath && fs.existsSync(item.localPath));
   }
 
-  public getDownloadItem(id: string): DownloadItem | undefined {
-    return this.downloads.get(id);
+  public getDownloadItem(id: string, url?: string): DownloadItem | undefined {
+    let item = this.downloads.get(id);
+    if (item) return item;
+    if (id.startsWith('yt-')) {
+      item = this.downloads.get(id.replace('yt-', ''));
+      if (item) return item;
+    } else {
+      item = this.downloads.get(`yt-${id}`);
+      if (item) return item;
+    }
+    if (url) {
+      for (const d of this.downloads.values()) {
+        if (d.url === url) return d;
+      }
+      const m = url.match(/(?:v=|\/embed\/|youtu\.be\/|\/v\/|\/shorts\/)([a-zA-Z0-9_-]{11})/);
+      if (m) {
+        item = this.downloads.get(m[1]) || this.downloads.get(`yt-${m[1]}`);
+        if (item) return item;
+      }
+    }
+    return undefined;
   }
 
   public async downloadTrack(
     track: { id: string; title: string; artist: string; url: string; thumbnailUrl?: string },
     senderWindow?: BrowserWindow
   ): Promise<DownloadItem> {
-    const existing = this.downloads.get(track.id);
+    const existing = this.getDownloadItem(track.id, track.url);
     if (existing && existing.status === 'completed' && existing.localPath && fs.existsSync(existing.localPath)) {
       this.notifyProgress(existing, senderWindow);
       return existing;
     }
 
-    const safeTitle = track.title.replace(/[/\\?%*:|"<>]/g, '_').substring(0, 50);
-    const fileName = `${track.id}_${safeTitle}.webm`;
-    const destPath = path.join(this.downloadDir, fileName);
+    const safeId = (track.id || 'track').replace(/[/\\?%*:|"<>]/g, '_').substring(0, 50);
+    const safeTitle = (track.title || 'untitled').replace(/[/\\?%*:|"<>]/g, '_').substring(0, 50);
+    const baseDestPath = path.join(this.downloadDir, `${safeId}_${safeTitle}`);
+    const destPath = `${baseDestPath}.webm`;
 
     const downloadItem: DownloadItem = {
       id: track.id,
@@ -129,25 +149,34 @@ export class DownloadManager {
 
     return new Promise((resolve, reject) => {
       const ytdl = getYtDlpPath();
-      const downloadTarget = (track.url && /^https?:\/\//i.test(track.url))
-        ? track.url
-        : `ytsearch1:${track.artist ? `${track.artist} - ` : ''}${track.title}`.trim();
+
+      let downloadTarget = track.url;
+      if (downloadTarget && downloadTarget.includes('/stream-yt?url=')) {
+        try {
+          const raw = downloadTarget.split('/stream-yt?url=')[1].split('&')[0];
+          downloadTarget = decodeURIComponent(raw);
+        } catch {}
+      }
+      if (!downloadTarget || !/^https?:\/\//i.test(downloadTarget) || downloadTarget.includes('127.0.0.1')) {
+        const query = `${track.artist ? `${track.artist} - ` : ''}${track.title}`.trim();
+        downloadTarget = `ytsearch1:${query}`;
+      }
 
       const proc = spawn(ytdl, [
         '-f',
-        'bestaudio[ext=m4a]/bestaudio/best',
+        'bestaudio[protocol=https]/bestaudio[acodec^=opus]/bestaudio[ext=m4a]/bestaudio/best',
+        '-S',
+        'abr,asr,acodec:opus',
         '--concurrent-fragments',
         '8',
         '--buffer-size',
         '32K',
         '--newline',
         '--no-playlist',
-        '--force-ipv4',
+        '--no-update',
         '--no-part',
-        '--extractor-args',
-        'youtube:player_client=android,web',
         '-o',
-        destPath,
+        `${baseDestPath}.%(ext)s`,
         downloadTarget,
       ]);
 
@@ -171,10 +200,21 @@ export class DownloadManager {
       });
 
       proc.on('close', (code) => {
-        if (code === 0 && fs.existsSync(destPath)) {
+        let finalPath = destPath;
+        if (!fs.existsSync(finalPath)) {
+          const basePath = destPath.replace(/\.[^/.]+$/, '');
+          for (const ext of ['.m4a', '.webm', '.mp4', '.opus', '.mp3']) {
+            if (fs.existsSync(basePath + ext)) {
+              finalPath = basePath + ext;
+              break;
+            }
+          }
+        }
+
+        if (code === 0 && fs.existsSync(finalPath)) {
           downloadItem.progress = 100;
           downloadItem.status = 'completed';
-          downloadItem.localPath = destPath;
+          downloadItem.localPath = finalPath;
           this.saveMetadata();
           this.notifyProgress(downloadItem, senderWindow);
           resolve(downloadItem);
@@ -234,7 +274,7 @@ export class DownloadManager {
     senderWindow?: BrowserWindow
   ): BatchDownloadProgress {
     // Filter out already downloaded tracks
-    const toDownload = tracks.filter((t) => !this.isDownloaded(t.id));
+    const toDownload = tracks.filter((t) => !this.isDownloaded(t.id, t.url));
     if (toDownload.length === 0) {
       return {
         active: false,

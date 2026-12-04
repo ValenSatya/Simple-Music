@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Track, PlaylistFilter, CustomPlaylist } from '../types/music';
+import { Track, PlaylistFilter, CustomPlaylist, BatchDownloadProgress } from '../types/music';
 import {
   Play,
   Pause,
@@ -22,9 +22,13 @@ import {
   Volume2,
   CornerDownRight,
   ArrowLeft,
+  Star,
+  MoreHorizontal,
 } from 'lucide-react';
 import { YoutubeIcon } from './YoutubeIcon';
 import { SpotifyIcon } from './SpotifyIcon';
+import { CircularDownloadProgress } from './CircularDownloadProgress';
+import { useFavorites } from '../hooks/useFavorites';
 
 interface TrackListProps {
   tracks: Track[];
@@ -40,12 +44,13 @@ interface TrackListProps {
   onRemoveTracks?: (trackIds: string[]) => void;
   onStartDownload: (track: Track) => void;
   onDownloadBatch?: (tracks: Track[]) => void;
+  batchProgress?: BatchDownloadProgress | null;
   onAddTracksToQueue?: (tracks: Track[]) => void;
   onOpenImportModal: (tab?: 'youtube' | 'playlist' | 'local' | 'spotify') => void;
   currentFilter?: PlaylistFilter;
   customPlaylist?: CustomPlaylist | null;
   onDeleteCustomPlaylist?: (id: string) => void;
-  onOpenAddToPlaylistModal?: (trackIds: string[]) => void;
+  onOpenAddToPlaylistModal?: (trackIds: string[], tracks?: Track[]) => void;
   onBackToLibrary?: () => void;
   onNavigateToDiscover?: () => void;
   onNavigateToHome?: () => void;
@@ -63,7 +68,7 @@ function formatDuration(seconds: number): string {
   return `${mins}:${formattedSecs}`;
 }
 
-export const TrackList: React.FC<TrackListProps> = ({
+export const TrackList: React.FC<TrackListProps> = React.memo(({
   tracks,
   currentTrack,
   isPlaying,
@@ -77,6 +82,7 @@ export const TrackList: React.FC<TrackListProps> = ({
   onRemoveTracks,
   onStartDownload,
   onDownloadBatch,
+  batchProgress,
   onAddTracksToQueue,
   onOpenImportModal,
   currentFilter = 'all',
@@ -92,6 +98,16 @@ export const TrackList: React.FC<TrackListProps> = ({
   const [selectedTrackIds, setSelectedTrackIds] = useState<Set<string>>(new Set());
   const [lastSelectedId, setLastSelectedId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [activeMenuTrackId, setActiveMenuTrackId] = useState<string | null>(null);
+  const { isFavorite, toggleFavorite } = useFavorites();
+
+  // Close context menu on outside click
+  React.useEffect(() => {
+    if (!activeMenuTrackId) return;
+    const handleDocClick = () => setActiveMenuTrackId(null);
+    window.addEventListener('click', handleDocClick);
+    return () => window.removeEventListener('click', handleDocClick);
+  }, [activeMenuTrackId]);
 
   const toggleSelectTrack = (id: string) => {
     setSelectedTrackIds((prev) => {
@@ -174,12 +190,12 @@ export const TrackList: React.FC<TrackListProps> = ({
   const intensity = dynamicLighting?.intensity ?? 'medium';
   const glowOpacity = !isDynamicOn ? 0 : intensity === 'subtle' ? 0.28 : intensity === 'vibrant' ? 0.72 : 0.48;
 
-  const offlineTrackCount = tracks.filter((t) => t.isOffline || t.sourceType === 'local').length;
+  const offlineTrackCount = tracks.filter((t) => t.isOffline || t.downloadStatus === 'completed' || t.sourceType === 'local').length;
   const isAllOffline = tracks.length > 0 && offlineTrackCount === tracks.length;
   const pendingDownloadCount = tracks.length - offlineTrackCount;
 
   return (
-    <div className="flex-1 h-full overflow-y-auto select-none relative font-['Sora'] scroll-smooth">
+    <div className="flex-1 h-full overflow-y-auto select-none relative font-['Sora'] scroll-smooth pb-12">
       {/* Top subtle ambient gradient glow */}
       <div className="absolute top-0 left-0 right-0 h-72 bg-gradient-to-b from-white/[0.04] via-white/[0.01] to-transparent pointer-events-none" />
 
@@ -188,7 +204,7 @@ export const TrackList: React.FC<TrackListProps> = ({
         <div className="px-8 pt-5 pb-1 relative z-10">
           <button
             onClick={onBackToLibrary}
-            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.04] hover:bg-white/[0.08] text-zinc-400 hover:text-white text-xs font-medium border border-white/[0.06] transition-all cursor-pointer"
+            className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#18181B] hover:bg-[#242428] text-[#8E8E93] hover:text-white text-xs font-medium transition-all cursor-pointer"
           >
             <ArrowLeft size={14} />
             <span>Kembali ke Pustaka</span>
@@ -196,9 +212,9 @@ export const TrackList: React.FC<TrackListProps> = ({
         </div>
       )}
 
-      {/* 1. Hero Banner (Compact & Balanced, inspired by Spotify & Juxtopposed) */}
-      <div className="px-8 py-4 flex flex-col sm:flex-row sm:items-end gap-6 relative z-10">
-        <div className="w-36 h-36 sm:w-40 sm:h-40 md:w-44 md:h-44 rounded-2xl shadow-2xl bg-gradient-to-br from-white/[0.08] to-white/[0.02] border border-white/[0.08] overflow-hidden flex-shrink-0 flex items-center justify-center text-zinc-400 transition-transform duration-300 hover:scale-[1.01]">
+      {/* 1. Hero Banner */}
+      <div className={`px-8 ${onBackToLibrary ? 'py-4' : 'pt-6 pb-4'} flex flex-col sm:flex-row sm:items-end gap-6 relative z-10`}>
+        <div className="w-36 h-36 sm:w-40 sm:h-40 md:w-44 md:h-44 rounded-2xl shadow-2xl bg-[#18181B] overflow-hidden flex-shrink-0 flex items-center justify-center text-[#8E8E93] transition-transform duration-300 hover:scale-[1.01]">
           {playlistCover ? (
             <img
               src={playlistCover}
@@ -207,13 +223,13 @@ export const TrackList: React.FC<TrackListProps> = ({
             />
           ) : (
             <div className="flex flex-col items-center justify-center gap-2">
-              <ListMusic size={48} className="text-zinc-500" />
+              <ListMusic size={48} className="text-[#52525B]" />
             </div>
           )}
         </div>
 
         <div className="min-w-0 flex-1">
-          <span className="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase block mb-1">
+          <span className="text-[11px] font-semibold tracking-wider text-[#8E8E93] uppercase block mb-1">
             {customPlaylist ? 'Playlist Kustom' : currentFilter === 'offline' ? 'Koleksi Offline' : 'Koleksi Pustaka'}
           </span>
           <h1 className="text-2xl sm:text-3xl md:text-[34px] font-bold text-white tracking-tight my-1 line-clamp-2 leading-tight">
@@ -223,11 +239,11 @@ export const TrackList: React.FC<TrackListProps> = ({
               ? 'Tersimpan Offline'
               : 'Semua Lagu'}
           </h1>
-          <p className="text-xs sm:text-[13px] text-zinc-400 font-normal line-clamp-2 mt-1 leading-relaxed max-w-2xl">
-            {customPlaylist?.description || 'Daftar putar lagu favorit pilihan Anda di AuraAudio'}
+          <p className="text-xs sm:text-[13px] text-[#8E8E93] font-normal line-clamp-2 mt-1 leading-relaxed max-w-2xl">
+            {customPlaylist?.description || 'Daftar putar lagu favorit pilihan Anda di Simple Music'}
           </p>
-          <div className="flex items-center gap-2 text-xs text-zinc-400 font-normal mt-2.5">
-            <span className="font-semibold text-white">AuraAudio</span>
+          <div className="flex items-center gap-2 text-xs text-[#8E8E93] font-normal mt-2.5">
+            <span className="font-semibold text-white">Simple Music</span>
             <span>•</span>
             <span>{tracks.length} lagu</span>
             {totalDurationSecs > 0 && (
@@ -241,7 +257,7 @@ export const TrackList: React.FC<TrackListProps> = ({
       </div>
 
       {/* 2. Sticky Action Bar */}
-      <div className="px-8 py-3 flex items-center justify-between gap-4 sticky top-0 bg-[#121215]/95 backdrop-blur-xl z-30 border-b border-white/[0.06] shadow-sm">
+      <div className="h-16 px-8 flex items-center justify-between gap-4 sticky top-0 bg-[#000000] z-30">
         <div className="flex items-center gap-3">
           {/* Primary Accent Play Button: Circular 44px */}
           {tracks.length > 0 && (
@@ -270,7 +286,7 @@ export const TrackList: React.FC<TrackListProps> = ({
           {onPlayShuffled && tracks.length > 0 && (
             <button
               onClick={() => onPlayShuffled(tracks)}
-              className="h-9 px-3.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-white text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer border border-white/[0.08] active:scale-95"
+              className="h-9 px-3.5 rounded-xl bg-[#18181B] hover:bg-[#242428] text-white text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer active:scale-95"
               title="Acak & Putar"
             >
               <Shuffle size={14} />
@@ -282,16 +298,24 @@ export const TrackList: React.FC<TrackListProps> = ({
           {onDownloadBatch && tracks.length > 0 && (
             isAllOffline ? (
               <div
-                className="h-9 px-3.5 rounded-xl bg-white/[0.04] text-zinc-300 text-xs font-semibold flex items-center gap-2 border border-white/[0.08] cursor-default"
+                className="h-9 px-3.5 rounded-xl bg-[#18181B] text-zinc-300 text-xs font-semibold flex items-center gap-2 cursor-default"
                 title="Semua lagu dalam playlist ini sudah tersimpan secara offline"
               >
-                <CheckCircle2 size={15} className="text-emerald-400" />
+                <CheckCircle2 size={15} className="text-zinc-300" />
                 <span>Tersimpan Offline ({tracks.length})</span>
+              </div>
+            ) : batchProgress?.active ? (
+              <div
+                className="h-9 px-3.5 rounded-xl bg-[#18181B] text-white text-xs font-semibold flex items-center gap-2 cursor-default"
+                title={`Mengunduh playlist: ${batchProgress.overallPercent}%`}
+              >
+                <CircularDownloadProgress progress={batchProgress.overallPercent} size={18} strokeWidth={2} showText={false} />
+                <span>Mengunduh ({batchProgress.completed}/{batchProgress.total})</span>
               </div>
             ) : (
               <button
-                onClick={() => onDownloadBatch(tracks)}
-                className="h-9 px-3.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-white text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer border border-white/[0.08] group active:scale-95"
+                onClick={() => onDownloadBatch(tracks.filter((t) => !t.isOffline && t.downloadStatus !== 'completed'))}
+                className="h-9 px-3.5 rounded-xl bg-[#18181B] hover:bg-[#242428] text-white text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer group active:scale-95"
                 title="Unduh seluruh playlist untuk diputar secara offline"
               >
                 <Download size={14} className="text-white group-hover:scale-110 transition-transform" />
@@ -314,18 +338,18 @@ export const TrackList: React.FC<TrackListProps> = ({
               )}
               <button
                 onClick={() => onOpenImportModal('playlist')}
-                className="h-9 px-3.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200 hover:text-white text-xs font-medium flex items-center gap-2 transition-all cursor-pointer border border-white/[0.08]"
+                className="h-9 px-3.5 rounded-xl bg-[#18181B] hover:bg-[#242428] text-[#8E8E93] hover:text-white text-xs font-medium flex items-center gap-2 transition-all cursor-pointer"
               >
-                <FileSpreadsheet size={14} className="text-zinc-400" />
+                <FileSpreadsheet size={14} className="text-[#8E8E93]" />
                 <span>Impor File</span>
               </button>
             </div>
           )}
 
-          {/* Delete Playlist (Styled secondary with confirmation prompt) */}
+          {/* Delete Playlist */}
           {customPlaylist && onDeleteCustomPlaylist && (
             confirmDelete ? (
-              <div className="flex items-center gap-2 bg-red-500/10 border border-red-500/30 rounded-xl px-3 py-1.5 animate-in fade-in">
+              <div className="flex items-center gap-2 bg-red-500/10 rounded-xl px-3 py-1.5 animate-in fade-in">
                 <span className="text-xs text-red-300 font-medium">Hapus playlist ini?</span>
                 <button
                   onClick={() => {
@@ -346,7 +370,7 @@ export const TrackList: React.FC<TrackListProps> = ({
             ) : (
               <button
                 onClick={() => setConfirmDelete(true)}
-                className="h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-red-500/10 text-zinc-400 hover:text-red-400 text-xs font-medium flex items-center gap-2 border border-white/[0.06] hover:border-red-500/20 transition-all cursor-pointer group active:scale-95"
+                className="h-9 px-3 rounded-xl bg-[#18181B] hover:bg-red-500/10 text-[#8E8E93] hover:text-red-400 text-xs font-medium flex items-center gap-2 transition-all cursor-pointer group active:scale-95"
                 title="Hapus playlist ini"
               >
                 <Trash2 size={14} className="group-hover:scale-105 transition-transform" />
@@ -356,21 +380,21 @@ export const TrackList: React.FC<TrackListProps> = ({
           )}
         </div>
 
-        {/* Search Within Playlist (Only show if playlist has songs OR there is an active search query) */}
+        {/* Search Within Playlist */}
         {(tracks.length > 0 || searchQuery.length > 0) && (
-          <div className="relative w-52 md:w-60 h-9 rounded-full bg-white/[0.05] hover:bg-white/[0.08] focus-within:bg-white/[0.08] border border-white/[0.08] focus-within:border-white/20 px-3.5 flex items-center gap-2 text-xs text-white transition-all backdrop-blur-md">
-            <Search size={14} className="text-zinc-400 flex-shrink-0" />
+          <div className="relative w-52 md:w-60 h-9 rounded-full bg-[#18181B] hover:bg-[#202024] focus-within:bg-[#202024] px-3.5 flex items-center gap-2 text-xs text-white transition-all">
+            <Search size={14} className="text-[#8E8E93] flex-shrink-0" />
             <input
               type="text"
               placeholder="Cari dalam daftar..."
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              className="bg-transparent text-xs text-white placeholder-zinc-500 focus:outline-none w-full"
+              className="bg-transparent text-xs text-white placeholder-[#52525B] focus:outline-none w-full"
             />
             {searchQuery && (
               <button
                 onClick={() => onSearchChange('')}
-                className="text-zinc-400 hover:text-white"
+                className="text-[#8E8E93] hover:text-white"
               >
                 <X size={13} />
               </button>
@@ -380,10 +404,10 @@ export const TrackList: React.FC<TrackListProps> = ({
       </div>
 
       {/* Main Track Table */}
-      <div className="px-6 md:px-8 py-2 pb-36">
+      <div className="px-6 md:px-8 py-2 pb-12">
         {tracks.length === 0 ? (
-          <div className="flex flex-col items-center justify-center text-center py-16 px-6 max-w-lg mx-auto rounded-2xl bg-white/[0.02] border border-white/[0.06] my-6 shadow-sm">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-white/[0.08] to-white/[0.02] border border-white/[0.08] flex items-center justify-center text-zinc-300 mb-4 shadow-inner">
+          <div className="flex flex-col items-center justify-center text-center py-16 px-6 max-w-lg mx-auto rounded-2xl bg-[#161618] my-6 shadow-sm">
+            <div className="w-14 h-14 rounded-2xl bg-[#1F1F23] flex items-center justify-center text-[#8E8E93] mb-4">
               <Music size={26} strokeWidth={1.75} />
             </div>
 
@@ -395,7 +419,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                 : 'Koleksi Belum Memiliki Lagu'}
             </h3>
 
-            <p className="text-xs text-zinc-400 max-w-sm mb-6 leading-relaxed">
+            <p className="text-xs text-[#8E8E93] max-w-sm mb-6 leading-relaxed">
               {searchQuery
                 ? `Tidak ditemukan lagu dengan kata kunci "${searchQuery}". Coba kata kunci lain.`
                 : customPlaylist
@@ -406,7 +430,7 @@ export const TrackList: React.FC<TrackListProps> = ({
             {searchQuery && (
               <button
                 onClick={() => onSearchChange('')}
-                className="px-4 py-2 bg-white/[0.08] hover:bg-white/[0.14] text-white rounded-xl text-xs font-semibold border border-white/[0.1] transition-all cursor-pointer active:scale-95"
+                className="px-4 py-2 bg-[#242428] hover:bg-[#2A2A30] text-white rounded-xl text-xs font-semibold transition-all cursor-pointer active:scale-95"
               >
                 Hapus Pencarian
               </button>
@@ -425,21 +449,21 @@ export const TrackList: React.FC<TrackListProps> = ({
                 )}
                 <button
                   onClick={() => onOpenImportModal('youtube')}
-                  className="flex items-center gap-2 px-3.5 py-2.5 bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 hover:text-white rounded-xl text-xs font-medium border border-white/[0.08] transition-all cursor-pointer"
+                  className="flex items-center gap-2 px-3.5 py-2.5 bg-[#1E1E22] hover:bg-[#26262B] text-zinc-300 hover:text-white rounded-xl text-xs font-medium transition-all cursor-pointer"
                 >
                   <YoutubeIcon size={14} className="text-red-400" />
                   <span>Link YouTube</span>
                 </button>
                 <button
                   onClick={() => onOpenImportModal('playlist')}
-                  className="flex items-center gap-2 px-3.5 py-2.5 bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 hover:text-white rounded-xl text-xs font-medium border border-white/[0.08] transition-all cursor-pointer"
+                  className="flex items-center gap-2 px-3.5 py-2.5 bg-[#1E1E22] hover:bg-[#26262B] text-zinc-300 hover:text-white rounded-xl text-xs font-medium transition-all cursor-pointer"
                 >
                   <FileSpreadsheet size={14} className="text-emerald-400" />
                   <span>M3U / CSV</span>
                 </button>
                 <button
                   onClick={() => onOpenImportModal('spotify')}
-                  className="flex items-center gap-2 px-3.5 py-2.5 bg-white/[0.05] hover:bg-white/[0.1] text-zinc-300 hover:text-white rounded-xl text-xs font-medium border border-white/[0.08] transition-all cursor-pointer"
+                  className="flex items-center gap-2 px-3.5 py-2.5 bg-[#1E1E22] hover:bg-[#26262B] text-zinc-300 hover:text-white rounded-xl text-xs font-medium transition-all cursor-pointer"
                 >
                   <SpotifyIcon size={14} className="text-emerald-400" />
                   <span>Spotify</span>
@@ -460,7 +484,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                 )}
                 <button
                   onClick={() => onOpenImportModal('playlist')}
-                  className="flex items-center gap-2 px-4 py-2.5 bg-white/[0.05] hover:bg-white/[0.1] text-zinc-200 hover:text-white rounded-xl text-xs font-medium border border-white/[0.08] transition-all cursor-pointer active:scale-95"
+                  className="flex items-center gap-2 px-4 py-2.5 bg-[#1E1E22] hover:bg-[#26262B] text-zinc-200 hover:text-white rounded-xl text-xs font-medium transition-all cursor-pointer active:scale-95"
                 >
                   <FileSpreadsheet size={14} className="text-zinc-400" />
                   <span>Impor M3U / CSV</span>
@@ -468,7 +492,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                 {onNavigateToHome && (
                   <button
                     onClick={onNavigateToHome}
-                    className="flex items-center gap-2 px-4 py-2.5 bg-white/[0.05] hover:bg-white/[0.1] text-zinc-400 hover:text-zinc-200 rounded-xl text-xs font-medium border border-white/[0.08] transition-all cursor-pointer active:scale-95"
+                    className="flex items-center gap-2 px-4 py-2.5 bg-[#1E1E22] hover:bg-[#26262B] text-zinc-400 hover:text-zinc-200 rounded-xl text-xs font-medium transition-all cursor-pointer active:scale-95"
                   >
                     <span>Jelajahi Beranda</span>
                   </button>
@@ -478,8 +502,8 @@ export const TrackList: React.FC<TrackListProps> = ({
           </div>
         ) : (
           <table className="w-full text-left border-collapse select-none">
-            <thead className="sticky top-[53px] bg-[#121215]/95 backdrop-blur-md z-20 border-b border-white/[0.06]">
-              <tr className="text-xs font-medium text-zinc-400 select-none">
+            <thead className="sticky top-16 bg-[#000000] z-20">
+              <tr className="text-xs font-medium text-[#52525B] select-none">
                 {/* Select All Checkbox Header */}
                 <th className="w-12 py-2.5 pl-4 text-center">
                   <div className="flex items-center justify-center">
@@ -489,8 +513,8 @@ export const TrackList: React.FC<TrackListProps> = ({
                         selectedTrackIds.size > 0 && selectedTrackIds.size === tracks.length
                           ? 'bg-white text-black'
                           : selectedTrackIds.size > 0
-                          ? 'bg-zinc-700 text-white'
-                          : 'bg-zinc-800 text-transparent hover:bg-zinc-700'
+                          ? 'bg-[#242428] text-white'
+                          : 'bg-[#18181B] text-transparent hover:bg-[#242428]'
                       }`}
                       title={
                         selectedTrackIds.size === tracks.length
@@ -506,20 +530,19 @@ export const TrackList: React.FC<TrackListProps> = ({
                     </button>
                   </div>
                 </th>
-                <th className="py-2.5 text-xs font-medium text-zinc-400">Judul</th>
-                <th className="w-48 py-2.5 text-xs font-medium text-zinc-400 hidden md:table-cell">Album</th>
-                <th className="w-24 py-2.5 text-xs font-medium text-zinc-400 hidden lg:table-cell">Sumber</th>
-                <th className="w-24 py-2.5 text-right pr-6">
-                  <Clock3 size={14} className="inline text-zinc-400" />
+                <th className="py-2.5 text-xs font-medium text-[#52525B]">Judul</th>
+                <th className="w-48 py-2.5 text-xs font-medium text-[#52525B] hidden md:table-cell">Album</th>
+                <th className="w-24 py-2.5 text-xs font-medium text-[#52525B] hidden lg:table-cell">Sumber</th>
+                <th className="w-52 py-2.5 text-right pr-6">
+                  <Clock3 size={14} className="inline text-[#52525B]" />
                 </th>
-                <th className="w-20 py-2.5 text-right pr-4"></th>
               </tr>
             </thead>
             <tbody>
               {tracks.map((track, idx) => {
                 const isItemPlaying = currentTrack?.id === track.id && isPlaying;
+                const isOfflineReady = track.isOffline || track.downloadStatus === 'completed' || track.sourceType === 'local';
                 const isDownloading = track.downloadStatus === 'downloading';
-                const isOfflineReady = track.isOffline || track.sourceType === 'local';
                 const isRowChecked = selectedTrackIds.has(track.id);
 
                 return (
@@ -603,7 +626,7 @@ export const TrackList: React.FC<TrackListProps> = ({
                     {/* Title, Artist, Thumbnail */}
                     <td className="py-2.5">
                       <div className="flex items-center gap-3">
-                        <div className="w-11 h-11 rounded-[8px] bg-zinc-800 overflow-hidden flex-shrink-0 flex items-center justify-center shadow-md border border-white/10">
+                        <div className="w-11 h-11 rounded-[8px] bg-[#18181B] overflow-hidden flex-shrink-0 flex items-center justify-center shadow-md">
                           {track.thumbnailUrl ? (
                             <img
                               src={track.thumbnailUrl}
@@ -642,97 +665,196 @@ export const TrackList: React.FC<TrackListProps> = ({
 
                     {/* Album */}
                     <td className="py-2.5 hidden md:table-cell">
-                      <span className="text-xs font-normal text-zinc-400 truncate block">
+                      <span className="text-xs font-normal text-[#8E8E93] truncate block">
                         {track.album || '-'}
                       </span>
                     </td>
 
                     {/* Source Badge */}
                     <td className="py-2.5 hidden lg:table-cell">
-                      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-mono bg-white/5 border border-white/5 text-zinc-400 uppercase">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-mono bg-[#18181B] text-[#8E8E93] uppercase">
                         {track.sourceType}
                       </span>
                     </td>
 
-                    {/* Duration */}
-                    <td className="py-2.5 text-xs font-mono text-zinc-400 text-right pr-6 tabular-nums">
-                      {formatDuration(track.duration)}
-                    </td>
-
-                    {/* Offline / Download Status */}
-                    <td className="py-3">
-                      {isOfflineReady ? (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-xs text-zinc-300 font-medium">
-                          <CheckCircle2 size={12} className="text-zinc-400" />
-                          <span>Offline</span>
+                    {/* Unified Right Action Cluster (Duration, Download, Favorite Star, 3-Dots Menu) */}
+                    <td
+                      className="py-2.5 text-right pr-6 select-none relative"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="inline-flex items-center justify-end gap-2.5">
+                        {/* Duration */}
+                        <span className="text-xs font-sans font-medium text-[#8E8E93] text-right tabular-nums tracking-tight min-w-[34px]">
+                          {formatDuration(track.duration)}
                         </span>
-                      ) : isDownloading ? (
-                        <div className="flex items-center gap-2">
-                          <Loader2 size={13} className="animate-spin text-zinc-400" />
-                          <div className="flex flex-col">
-                            <span className="text-[10px] font-mono text-zinc-400">
-                              {track.downloadProgress || 0}%
-                            </span>
-                            <div className="w-16 h-1 bg-zinc-800 rounded-full overflow-hidden">
-                              <div
-                                className="h-full bg-blue-500 transition-all duration-200"
-                                style={{ width: `${track.downloadProgress || 0}%` }}
-                              />
-                            </div>
-                          </div>
-                        </div>
-                      ) : (
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onStartDownload(track);
-                          }}
-                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/10 border border-white/5 text-zinc-400 hover:text-white text-[11px] font-medium transition-colors cursor-pointer"
-                          title="Download untuk diputar secara offline"
-                        >
-                          <Download size={12} />
-                          <span>Unduh</span>
-                        </button>
-                      )}
-                    </td>
 
-                    {/* Actions */}
-                    <td className="py-3 text-right pr-4">
-                      <div className="flex items-center justify-end gap-1">
-                        {onPlayNext && (
+                        {/* Download Status Button */}
+                        {isOfflineReady ? (
+                          <span
+                            title="Tersimpan Offline"
+                            className="w-7 h-7 flex items-center justify-center text-zinc-300 hover:text-white transition-colors cursor-default"
+                          >
+                            <CheckCircle2 size={16} />
+                          </span>
+                        ) : isDownloading ? (
+                          <div
+                            className="w-7 h-7 flex items-center justify-center"
+                            title={`Mengunduh: ${track.downloadProgress || 0}%`}
+                          >
+                            <CircularDownloadProgress
+                              progress={track.downloadProgress || 0}
+                              size={18}
+                              strokeWidth={2.2}
+                            />
+                          </div>
+                        ) : onStartDownload ? (
                           <button
                             onClick={(e) => {
                               e.stopPropagation();
-                              onPlayNext(track);
+                              onStartDownload(track);
                             }}
-                            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
-                            title="Putar Berikutnya"
+                            className="w-7 h-7 rounded-lg text-[#8E8E93] hover:text-white hover:bg-white/10 transition-colors flex items-center justify-center cursor-pointer active:scale-90"
+                            title="Download untuk diputar secara offline"
                           >
-                            <CornerDownRight size={14} />
+                            <Download size={14} />
                           </button>
-                        )}
-                        {onOpenAddToPlaylistModal && (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onOpenAddToPlaylistModal([track.id]);
-                            }}
-                            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
-                            title="Tambahkan ke Playlist"
-                          >
-                            <ListPlus size={14} />
-                          </button>
-                        )}
+                        ) : null}
+
+                        {/* Favorite Star Button */}
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            onRemoveTrack(track.id);
+                            toggleFavorite(track);
                           }}
-                          className="p-1.5 rounded-lg text-zinc-400 hover:text-red-400 hover:bg-red-500/10 transition-colors opacity-0 group-hover:opacity-100 cursor-pointer"
-                          title="Hapus dari daftar"
+                          className={`w-7 h-7 rounded-lg flex items-center justify-center transition-all cursor-pointer active:scale-75 ${
+                            isFavorite(track.id)
+                              ? 'text-amber-400'
+                              : 'text-[#8E8E93] hover:text-white hover:bg-white/10'
+                          }`}
+                          title={isFavorite(track.id) ? 'Batal Suka' : 'Suka'}
                         >
-                          <Trash2 size={14} />
+                          <Star
+                            size={15}
+                            className={isFavorite(track.id) ? 'fill-current' : ''}
+                          />
                         </button>
+
+                        {/* 3-Dots Menu Button */}
+                        <div className="relative">
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActiveMenuTrackId((prev) => (prev === track.id ? null : track.id));
+                            }}
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer active:scale-90 ${
+                              activeMenuTrackId === track.id
+                                ? 'bg-white/15 text-white'
+                                : 'text-[#8E8E93] hover:text-white hover:bg-white/10'
+                            }`}
+                            title="Pilihan Lagu"
+                          >
+                            <MoreHorizontal size={16} />
+                          </button>
+
+                          {/* Context Dropdown Menu */}
+                          {activeMenuTrackId === track.id && (
+                            <div
+                              onClick={(e) => e.stopPropagation()}
+                              className="absolute right-0 top-full mt-1.5 w-52 py-1.5 bg-[#1F1F23] rounded-xl shadow-[0_12px_32px_rgba(0,0,0,0.85)] z-50 animate-in fade-in zoom-in-95 duration-150 text-left border-0"
+                            >
+                              {onPlayNext && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setActiveMenuTrackId(null);
+                                    onPlayNext(track);
+                                  }}
+                                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-white hover:bg-white/10 transition-colors flex items-center gap-2.5 cursor-pointer"
+                                >
+                                  <CornerDownRight size={14} className="text-[#8E8E93]" />
+                                  <span>Putar Berikutnya</span>
+                                </button>
+                              )}
+
+                              {onAddTracksToQueue && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setActiveMenuTrackId(null);
+                                    onAddTracksToQueue([track]);
+                                  }}
+                                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-white hover:bg-white/10 transition-colors flex items-center gap-2.5 cursor-pointer"
+                                >
+                                  <Plus size={14} className="text-[#8E8E93]" />
+                                  <span>Tambahkan ke Antrean</span>
+                                </button>
+                              )}
+
+                              {onOpenAddToPlaylistModal && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setActiveMenuTrackId(null);
+                                    onOpenAddToPlaylistModal([track.id], [track]);
+                                  }}
+                                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-white hover:bg-white/10 transition-colors flex items-center gap-2.5 cursor-pointer"
+                                >
+                                  <ListPlus size={14} className="text-[#8E8E93]" />
+                                  <span>Tambahkan ke Playlist</span>
+                                </button>
+                              )}
+
+                              {!isOfflineReady && onStartDownload && (
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setActiveMenuTrackId(null);
+                                    onStartDownload(track);
+                                  }}
+                                  className="w-full px-3.5 py-2 text-left text-xs font-medium text-white hover:bg-white/10 transition-colors flex items-center gap-2.5 cursor-pointer"
+                                >
+                                  <Download size={14} className="text-[#8E8E93]" />
+                                  <span>Download Lagu</span>
+                                </button>
+                              )}
+
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toggleFavorite(track);
+                                  setActiveMenuTrackId(null);
+                                }}
+                                className="w-full px-3.5 py-2 text-left text-xs font-medium text-white hover:bg-white/10 transition-colors flex items-center gap-2.5 cursor-pointer"
+                              >
+                                <Star
+                                  size={14}
+                                  className={
+                                    isFavorite(track.id)
+                                      ? 'fill-amber-400 text-amber-400'
+                                      : 'text-[#8E8E93]'
+                                  }
+                                />
+                                <span>
+                                  {isFavorite(track.id) ? 'Hapus dari Disukai' : 'Sukai Lagu'}
+                                </span>
+                              </button>
+
+                              <div className="h-[1px] bg-white/10 my-1" />
+
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setActiveMenuTrackId(null);
+                                  onRemoveTrack(track.id);
+                                }}
+                                className="w-full px-3.5 py-2 text-left text-xs font-medium text-red-400 hover:bg-red-500/15 transition-colors flex items-center gap-2.5 cursor-pointer"
+                              >
+                                <Trash2 size={14} />
+                                <span>{customPlaylist ? 'Hapus dari Playlist' : 'Hapus dari Koleksi'}</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </td>
                   </tr>
@@ -745,10 +867,10 @@ export const TrackList: React.FC<TrackListProps> = ({
 
       {/* Floating Bulk Action Bar (When 1 or more tracks are selected) */}
       {selectedTrackIds.size > 0 && (
-        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 bg-[#141418]/95 backdrop-blur-xl border border-white/[0.08] text-white px-5 py-2.5 rounded-full shadow-2xl flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom duration-200">
+        <div className="fixed bottom-24 left-1/2 -translate-x-1/2 z-40 bg-[#18181B]/95 backdrop-blur-xl text-white px-5 py-2.5 rounded-full shadow-2xl flex items-center gap-2.5 animate-in fade-in slide-in-from-bottom duration-200">
           <div className="flex items-center gap-1.5 pr-2">
             <span className="text-xs font-semibold text-white font-mono">{selectedTrackIds.size}</span>
-            <span className="text-xs text-zinc-400">dipilih</span>
+            <span className="text-xs text-[#8E8E93]">dipilih</span>
           </div>
 
           <div className="h-4 w-[1px] bg-white/10" />
@@ -767,7 +889,7 @@ export const TrackList: React.FC<TrackListProps> = ({
           {onAddTracksToQueue && (
             <button
               onClick={handleQueueSelected}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-white/5 hover:bg-white/10 text-white rounded-full text-xs font-medium border border-white/5 transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#242428] hover:bg-[#323238] text-white rounded-full text-xs font-medium transition-colors cursor-pointer"
               title="Tambahkan lagu yang dipilih ke antrian pemutar"
             >
               <Plus size={13} />
@@ -779,7 +901,7 @@ export const TrackList: React.FC<TrackListProps> = ({
           {onDownloadBatch && (
             <button
               onClick={handleDownloadSelected}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-white/5 hover:bg-white/10 text-white rounded-full text-xs font-medium border border-white/5 transition-colors cursor-pointer"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#242428] hover:bg-[#323238] text-white rounded-full text-xs font-medium transition-colors cursor-pointer"
               title="Unduh lagu yang dipilih untuk offline"
             >
               <Download size={13} />
@@ -790,11 +912,14 @@ export const TrackList: React.FC<TrackListProps> = ({
           {/* Action: Add to Custom Playlist */}
           {onOpenAddToPlaylistModal && (
             <button
-              onClick={() => onOpenAddToPlaylistModal(Array.from(selectedTrackIds))}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-white/5 hover:bg-white/10 text-white rounded-full text-xs font-medium border border-white/5 transition-colors cursor-pointer"
+              onClick={() => {
+                const selectedObjs = tracks.filter((t) => selectedTrackIds.has(t.id));
+                onOpenAddToPlaylistModal(Array.from(selectedTrackIds), selectedObjs);
+              }}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#242428] hover:bg-[#323238] text-white rounded-full text-xs font-medium transition-colors cursor-pointer"
               title="Masukkan lagu yang dipilih ke playlist"
             >
-              <ListPlus size={14} className="text-zinc-300" />
+              <ListPlus size={14} className="text-[#8E8E93]" />
               <span>Masukkan ke Playlist</span>
             </button>
           )}
@@ -802,7 +927,7 @@ export const TrackList: React.FC<TrackListProps> = ({
           {/* Action: Delete Selected */}
           <button
             onClick={handleRemoveSelected}
-            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-white/5 hover:bg-red-500/15 text-red-400 rounded-full text-xs font-medium border border-white/5 transition-colors cursor-pointer"
+            className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#242428] hover:bg-red-500/20 text-red-400 rounded-full text-xs font-medium transition-colors cursor-pointer"
             title="Hapus lagu yang dipilih"
           >
             <Trash2 size={13} />
@@ -812,7 +937,7 @@ export const TrackList: React.FC<TrackListProps> = ({
           {/* Clear Selection */}
           <button
             onClick={clearSelection}
-            className="p-1.5 hover:bg-white/10 text-zinc-400 hover:text-white rounded-full transition-colors ml-1 cursor-pointer"
+            className="p-1.5 hover:bg-white/10 text-[#8E8E93] hover:text-white rounded-full transition-colors ml-1 cursor-pointer"
             title="Batalkan pilihan"
           >
             <X size={14} />
@@ -821,4 +946,4 @@ export const TrackList: React.FC<TrackListProps> = ({
       )}
     </div>
   );
-};
+});

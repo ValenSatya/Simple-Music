@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Track, RepeatMode } from '../types/music';
 import { useTrackCover } from '../utils/coverArt';
+import { useFavorites } from '../hooks/useFavorites';
 import {
   Play,
   Pause,
@@ -20,7 +21,10 @@ import {
   Moon,
   PictureInPicture2,
   Heart,
-  Radio,
+  Star,
+  MoreHorizontal,
+  MessageSquareText,
+  Download,
 } from 'lucide-react';
 
 interface PlayerBarProps {
@@ -53,6 +57,7 @@ interface PlayerBarProps {
   onToggleQueue?: () => void;
   isOverviewOpen?: boolean;
   onToggleOverview?: () => void;
+  onSelectArtist?: (artist: string) => void;
   onStartDownload?: (track: Track) => void;
 }
 
@@ -69,6 +74,15 @@ function formatTime(seconds: number): string {
     return `${hrs}:${formattedMins}:${formattedSecs}`;
   }
   return `${mins}:${formattedSecs}`;
+}
+
+function formatRemainingTime(currentSecs: number, totalDuration: number): string {
+  if (isNaN(totalDuration) || totalDuration <= 0 || !isFinite(totalDuration)) return '-0:00';
+  const remaining = Math.max(0, Math.floor(totalDuration - currentSecs));
+  const mins = Math.floor(remaining / 60);
+  const secs = remaining % 60;
+  const formattedSecs = secs < 10 ? `0${secs}` : `${secs}`;
+  return `-${mins}:${formattedSecs}`;
 }
 
 export const PlayerBar: React.FC<PlayerBarProps> = ({
@@ -101,10 +115,16 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   onToggleEqualizer,
   onToggleQueue,
   onToggleOverview,
+  onSelectArtist,
+  onStartDownload,
 }) => {
-  const [isLiked, setIsLiked] = useState(false);
+  const { isFavorite, toggleFavorite } = useFavorites();
+  const isLiked = isFavorite(currentTrack?.id);
   const [isSleepTimerMenuOpen, setIsSleepTimerMenuOpen] = useState(false);
   const sleepMenuRef = useRef<HTMLDivElement | null>(null);
+  const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
+  const [showRemaining, setShowRemaining] = useState(true);
+  const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
   const progressBarRef = useRef<HTMLDivElement | null>(null);
   const progressFillRef = useRef<HTMLDivElement | null>(null);
@@ -119,20 +139,23 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
   const [hoverTime, setHoverTime] = useState(0);
   const [hoverRatio, setHoverRatio] = useState(0);
 
-  // Close Sleep Timer menu when clicking outside
+  // Close Sleep Timer & More menu when clicking outside
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
       if (sleepMenuRef.current && !sleepMenuRef.current.contains(event.target as Node)) {
         setIsSleepTimerMenuOpen(false);
       }
+      if (moreMenuRef.current && !moreMenuRef.current.contains(event.target as Node)) {
+        setIsMoreMenuOpen(false);
+      }
     }
-    if (isSleepTimerMenuOpen) {
+    if (isSleepTimerMenuOpen || isMoreMenuOpen) {
       document.addEventListener('mousedown', handleClickOutside);
     }
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [isSleepTimerMenuOpen]);
+  }, [isSleepTimerMenuOpen, isMoreMenuOpen]);
 
   const effectiveDuration = duration > 0 ? duration : currentTrack?.duration || 0;
   const displayTime = isDragging ? dragTime : currentTime;
@@ -311,82 +334,78 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
 
   return (
     <footer
-      className="w-full h-[84px] px-6 rounded-[20px] bg-[#121215]/95 backdrop-blur-2xl border border-white/[0.08] shadow-[0_16px_48px_rgba(0,0,0,0.85)] grid grid-cols-[1fr_1.5fr_1fr] items-center gap-6 z-50 select-none flex-shrink-0 relative overflow-hidden"
+      className="w-full h-[76px] bg-[#000000] shadow-[0_-4px_24px_rgba(0,0,0,0.95)] flex items-center justify-between px-6 select-none flex-shrink-0 z-30 relative"
       aria-label="Pemutar Audio"
     >
-      {/* Juxtopposed KIRI: cover 52x52 rounded-[10px], judul 13.5px font-semibold, artis 11.5px, heart button */}
-      <div className="flex items-center gap-3.5 min-w-0 relative z-10">
+      {/* 1. KIRI (30%): Cover 56x56 + Judul & Artis (2 baris) + Bintang Favorit */}
+      <div className="flex items-center gap-3.5 w-[30%] min-w-[200px] max-w-[340px] flex-shrink-0">
         <div
           onClick={onToggleOverview}
-          className="relative w-13 h-13 rounded-[10px] overflow-hidden flex-shrink-0 bg-zinc-800 flex items-center justify-center cursor-pointer group shadow-md border border-white/5"
+          className="relative w-14 h-14 rounded-[8px] overflow-hidden flex-shrink-0 bg-[#18181B] flex items-center justify-center cursor-pointer group shadow-md"
           title="Buka tampilan sedang diputar"
         >
           {currentTrack && (officialCover || currentTrack.thumbnailUrl) ? (
             <img
               src={officialCover || currentTrack.thumbnailUrl}
               alt={currentTrack.title}
-              className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-105"
+              className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
             />
           ) : (
-            <Music size={20} strokeWidth={1.8} className="text-zinc-400" />
+            <Music size={22} strokeWidth={1.8} className="text-[#8E8E93]" />
           )}
         </div>
 
-        <div className="min-w-0 max-w-[200px] xl:max-w-[280px]">
-          <div className="flex items-center gap-2 min-w-0">
-            <p
-              onClick={onToggleOverview}
-              className="text-[13.5px] font-semibold text-white tracking-tight truncate hover:underline transition-colors cursor-pointer leading-tight"
-              title={currentTrack ? currentTrack.title : undefined}
-            >
-              {currentTrack ? currentTrack.title : 'Tidak ada lagu'}
-            </p>
-            {currentTrack?.isOffline && (
-              <span title="Offline" className="inline-flex items-center flex-shrink-0 text-zinc-400">
-                <CheckCircle2 size={12} strokeWidth={2.2} />
-              </span>
-            )}
-          </div>
-          <p
+        <div className="min-w-0 flex-1 flex flex-col justify-center">
+          <div
             onClick={onToggleOverview}
-            className="text-[11.5px] font-medium text-zinc-400 truncate hover:text-zinc-200 transition-colors cursor-pointer mt-0.5 leading-tight"
-            title={currentTrack ? currentTrack.artist : undefined}
+            className="text-sm font-semibold text-white tracking-tight truncate hover:underline transition-colors cursor-pointer leading-snug"
+            title={currentTrack ? `${currentTrack.title} • ${currentTrack.artist}` : undefined}
+          >
+            {currentTrack ? currentTrack.title : 'Simple Music'}
+          </div>
+
+          <div
+            onClick={() => {
+              if (currentTrack && onSelectArtist) {
+                onSelectArtist(currentTrack.artist);
+              }
+            }}
+            className="text-xs text-[#8E8E93] truncate hover:text-white transition-colors cursor-pointer leading-tight mt-0.5 hover:underline"
+            title={currentTrack ? `Buka profil artis ${currentTrack.artist}` : undefined}
           >
             {currentTrack ? currentTrack.artist : 'Pilih lagu untuk memutar'}
-          </p>
+          </div>
         </div>
 
-        {/* Tombol suka tepat di samping kanan teks */}
+        {/* Bintang Favorit */}
         {currentTrack && (
           <button
-            onClick={() => setIsLiked((prev) => !prev)}
+            onClick={() => currentTrack && toggleFavorite(currentTrack)}
             aria-label={isLiked ? 'Batal Suka' : 'Suka'}
             title={isLiked ? 'Batal Suka' : 'Suka'}
-            className={`w-9 h-9 rounded-full flex items-center justify-center transition-all flex-shrink-0 cursor-pointer ml-1 active:scale-90 hover:scale-110 ${
-              isLiked ? 'text-red-500' : 'text-zinc-400 hover:text-white hover:bg-white/10'
+            className={`p-1.5 rounded-full transition-all duration-200 apple-spring cursor-pointer flex-shrink-0 active:scale-75 ${
+              isLiked ? 'text-amber-400' : 'text-[#8E8E93] hover:text-white hover:bg-white/10'
             }`}
           >
-            <Heart size={18} strokeWidth={2} className={isLiked ? 'fill-current' : ''} />
+            <Star size={17} strokeWidth={1.8} className={isLiked ? 'fill-current' : ''} />
           </button>
         )}
       </div>
 
-      {/* Juxtopposed TENGAH: kontrol playback & timeline presisi */}
-      <div className="flex flex-col items-center gap-1.5 w-full relative z-10">
-        {/* Baris kontrol */}
-        <div className="flex items-center gap-3">
+      {/* 2. TENGAH: Gaya Spotify Desktop (Row 1: Playback Buttons, Row 2: Full-length Scrubber with Timestamps) */}
+      <div className="flex-1 max-w-[680px] flex flex-col items-center justify-center gap-1.5 px-4">
+        {/* Row 1: Tombol Playback */}
+        <div className="flex items-center justify-center gap-5">
           {/* Acak */}
           <button
             onClick={onToggleShuffle}
             aria-label={`Acak ${isShuffle ? 'Aktif' : 'Nonaktif'}`}
             title={`Acak: ${isShuffle ? 'Aktif' : 'Nonaktif'}`}
-            className={`w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer ${
-              isShuffle
-                ? 'text-white bg-white/15 border border-white/20'
-                : 'text-zinc-400 hover:text-white hover:bg-white/10'
+            className={`p-1.5 rounded-full transition-all cursor-pointer ${
+              isShuffle ? 'text-white' : 'text-[#8E8E93] hover:text-white'
             }`}
           >
-            <Shuffle size={16} strokeWidth={2} />
+            <Shuffle size={15} strokeWidth={isShuffle ? 2.2 : 1.8} />
           </button>
 
           {/* Sebelumnya */}
@@ -395,29 +414,27 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             disabled={!currentTrack}
             aria-label="Lagu Sebelumnya"
             title="Sebelumnya"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-40 disabled:hover:bg-transparent transition-all cursor-pointer"
+            className="p-1 text-zinc-300 hover:text-white disabled:opacity-30 transition-all duration-150 apple-spring cursor-pointer hover:scale-110 active:scale-85"
           >
-            <SkipBack size={18} strokeWidth={2} className="fill-current" />
+            <SkipBack size={18} strokeWidth={1.8} className="fill-current" />
           </button>
 
-          {/* Putar / Jeda: lingkaran kontras tinggi putih solid dengan shadow halus, TANPA glow */}
+          {/* Putar / Jeda (Tombol Putar Bulat Putih ala Spotify Desktop) */}
           <button
             onClick={onTogglePlay}
             disabled={!currentTrack}
             aria-label={isPlaying ? 'Jeda' : 'Putar'}
             title={isPlaying ? 'Jeda (Spasi)' : 'Putar (Spasi)'}
-            className={`w-11 h-11 rounded-full flex items-center justify-center transition-all cursor-pointer ${
-              currentTrack
-                ? 'bg-white hover:bg-zinc-100 hover:scale-105 active:scale-95 text-black shadow-md border border-white/20'
-                : 'bg-white/10 text-zinc-600 cursor-not-allowed opacity-40'
+            className={`w-8 h-8 rounded-full bg-white text-black flex items-center justify-center transition-all duration-200 apple-spring cursor-pointer hover:scale-110 active:scale-90 shadow-md ${
+              !currentTrack ? 'opacity-30 cursor-not-allowed' : ''
             }`}
           >
             {isBuffering ? (
-              <Loader2 size={18} strokeWidth={2} className="animate-spin text-black" />
+              <Loader2 size={16} strokeWidth={2.4} className="animate-spin text-black" />
             ) : isPlaying ? (
-              <Pause size={18} strokeWidth={2.2} className="fill-current" />
+              <Pause size={16} strokeWidth={2.4} className="fill-current" />
             ) : (
-              <Play size={18} strokeWidth={2.2} className="fill-current ml-0.5" />
+              <Play size={16} strokeWidth={2.4} className="fill-current ml-0.5" />
             )}
           </button>
 
@@ -427,9 +444,9 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             disabled={!currentTrack}
             aria-label="Lagu Berikutnya"
             title="Berikutnya"
-            className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 hover:text-white hover:bg-white/10 disabled:opacity-40 disabled:hover:bg-transparent transition-all cursor-pointer"
+            className="p-1 text-zinc-300 hover:text-white disabled:opacity-30 transition-all duration-150 apple-spring cursor-pointer hover:scale-110 active:scale-85"
           >
-            <SkipForward size={18} strokeWidth={2} className="fill-current" />
+            <SkipForward size={18} strokeWidth={1.8} className="fill-current" />
           </button>
 
           {/* Ulangi */}
@@ -437,241 +454,209 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({
             onClick={onToggleRepeat}
             aria-label={`Ulangi: ${repeatMode}`}
             title={`Ulangi: ${repeatMode === 'one' ? 'Satu Lagu' : repeatMode === 'all' ? 'Semua' : 'Nonaktif'}`}
-            className={`w-9 h-9 rounded-full flex items-center justify-center transition-all cursor-pointer ${
-              repeatMode !== 'off'
-                ? 'text-white bg-white/15 border border-white/20'
-                : 'text-zinc-400 hover:text-white hover:bg-white/10'
+            className={`p-1.5 rounded-full transition-all cursor-pointer ${
+              repeatMode !== 'off' ? 'text-white' : 'text-[#8E8E93] hover:text-white'
             }`}
           >
             {repeatMode === 'one' ? (
-              <Repeat1 size={16} strokeWidth={2} />
+              <Repeat1 size={15} strokeWidth={2.2} />
             ) : (
-              <Repeat size={16} strokeWidth={2} />
+              <Repeat size={15} strokeWidth={repeatMode !== 'off' ? 2.2 : 1.8} />
             )}
           </button>
         </div>
 
-        {/* Progress Bar: waktu 11px micro, lintasan 4px tinggi, isi Electric Blue #3B82F6 */}
-        <div className="flex items-center gap-3 w-full max-w-lg">
-          <span className="text-[11px] font-mono text-[#8D8D93] w-10 text-right select-none">
+        {/* Row 2: Full Scrubber Bar with Left & Right Timestamps */}
+        <div className="w-full flex items-center gap-2.5">
+          <span className="text-[11px] font-sans font-medium text-[#8E8E93] tabular-nums w-9 text-right select-none flex-shrink-0">
             {formatTime(displayTime)}
           </span>
 
           <div
             ref={progressBarRef}
             onMouseDown={handleMouseDown}
-            onMouseMove={handleBarMouseMove}
             onMouseEnter={() => setIsHovering(true)}
+            onMouseMove={handleBarMouseMove}
             onMouseLeave={() => setIsHovering(false)}
-            className={`relative flex-1 h-4 flex items-center group cursor-pointer ${
-              !currentTrack ? 'pointer-events-none opacity-40' : ''
-            }`}
+            className="flex-1 h-3 flex items-center cursor-pointer group/seek relative"
           >
-            {/* Hover preview tooltip */}
+            {/* Hover Tooltip */}
             {isHovering && !isDragging && effectiveDuration > 0 && (
               <div
-                className="absolute -top-7 -translate-x-1/2 bg-[#222228] text-white text-[10px] font-mono py-0.5 px-2 rounded-[6px] border border-white/10 shadow-lg pointer-events-none z-50 whitespace-nowrap"
+                className="absolute -top-7 -translate-x-1/2 bg-[#18181B] text-white text-[10px] font-sans font-medium tabular-nums py-0.5 px-2 rounded-[6px] shadow-xl pointer-events-none z-50 whitespace-nowrap"
                 style={{ left: `${Math.max(4, Math.min(96, hoverRatio * 100))}%` }}
               >
                 {formatTime(hoverTime)}
               </div>
             )}
 
-            {/* Lintasan tinggi responsif ke hover */}
-            <div className="w-full h-1 group-hover:h-1.5 bg-zinc-800 rounded-full overflow-hidden relative transition-all duration-150">
-              {/* Buffer */}
+            {/* Track Line */}
+            <div className="w-full h-1 group-hover/seek:h-1.5 bg-white/20 rounded-full overflow-hidden transition-all relative">
+              {/* Buffered progress */}
               <div
-                className="absolute top-0 left-0 h-full bg-zinc-700/60 rounded-full transition-all duration-200"
-                style={{ width: `${bufferedPercent}%` }}
+                className="h-full bg-white/30 absolute inset-0 origin-left"
+                style={{ transform: `scaleX(${bufferedPercent / 100})` }}
               />
-              {/* Isi: Electric Blue #3B82F6 (GPU composite layer 60/120fps) */}
+              {/* Playback progress */}
               <div
                 ref={progressFillRef}
-                className="absolute top-0 left-0 w-full h-full bg-blue-500 group-hover:bg-blue-400 rounded-full origin-left will-change-transform transition-colors duration-150"
+                className="h-full bg-white group-hover/seek:bg-white absolute inset-0 origin-left will-change-transform"
                 style={{ transform: `scaleX(${progressPercent / 100})` }}
               />
             </div>
 
-            {/* Thumb slider 12px bulat bersih */}
+            {/* Thumb Dot (muncul saat hover) */}
             <div
               ref={thumbRef}
-              className={`absolute w-3 h-3 bg-white rounded-full shadow-md pointer-events-none -translate-x-1/2 transition-opacity duration-120 will-change-[left] ${
-                isDragging || isHovering ? 'opacity-100' : 'opacity-0'
-              }`}
+              className="w-3 h-3 bg-white rounded-full absolute top-1/2 -translate-y-1/2 -translate-x-1/2 opacity-0 group-hover/seek:opacity-100 transition-opacity shadow-md pointer-events-none"
               style={{ left: `${progressPercent}%` }}
             />
           </div>
 
-          <span className="text-[11px] font-mono text-zinc-400 w-10 text-left select-none tabular-nums">
-            {formatTime(effectiveDuration)}
+          <span
+            onClick={() => setShowRemaining((prev) => !prev)}
+            className="text-[11px] font-sans font-medium text-[#8E8E93] tabular-nums w-10 text-left select-none flex-shrink-0 cursor-pointer hover:text-white transition-colors"
+            title="Klik untuk beralih antara waktu tersisa dan total"
+          >
+            {showRemaining ? formatRemainingTime(displayTime, effectiveDuration) : formatTime(effectiveDuration)}
           </span>
         </div>
       </div>
 
-      {/* Juxtopposed KANAN: ikon volume, slider, antrean, EQ, dsb. */}
-      <div className="flex items-center justify-end gap-1 min-w-0 relative z-10">
-        {/* Floating Mini Player */}
-        {onToggleMiniPlayer && (
-          <button
-            onClick={onToggleMiniPlayer}
-            aria-label="Mini Player"
-            title="Mini Player Melayang"
-            className="w-9 h-9 rounded-[10px] flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/10 transition-all cursor-pointer"
-          >
-            <PictureInPicture2 size={18} strokeWidth={1.8} />
-          </button>
-        )}
-
-        {/* Sleep Timer */}
-        {onSetSleepTimer && (
-          <div className="relative">
-            <button
-              onClick={() => setIsSleepTimerMenuOpen((prev) => !prev)}
-              aria-label="Pengatur Waktu Tidur"
-              title={sleepTimerActive ? `Timer Tidur Aktif (${sleepTimerFormatted})` : 'Timer Tidur'}
-              className={`h-9 px-2.5 rounded-[10px] flex items-center gap-1.5 transition-all cursor-pointer ${
-                sleepTimerActive
-                  ? 'bg-white/15 border border-white/20 text-white font-medium'
-                  : 'text-zinc-400 hover:text-white hover:bg-white/10'
-              }`}
-            >
-              <Moon size={18} strokeWidth={1.8} className={sleepTimerActive ? 'fill-current' : ''} />
-              {sleepTimerActive && (
-                <span className="font-mono text-xs text-white">{sleepTimerFormatted}</span>
-              )}
-            </button>
-
-            {isSleepTimerMenuOpen && (
-              <div
-                ref={sleepMenuRef}
-                className="absolute bottom-full mb-3 right-0 w-44 bg-[#18181D] border border-white/[0.08] rounded-[16px] shadow-[0_16px_36px_rgba(0,0,0,0.8)] p-2 z-50 text-xs animate-in fade-in duration-120"
-              >
-                <div className="px-3 py-1.5 text-[11px] font-medium text-zinc-400 uppercase tracking-wider mb-1">
-                  Waktu Tidur
-                </div>
-                {[
-                  { label: '15 Menit', mode: '15' as const },
-                  { label: '30 Menit', mode: '30' as const },
-                  { label: '45 Menit', mode: '45' as const },
-                  { label: '60 Menit', mode: '60' as const },
-                  { label: 'Akhir Lagu Ini', mode: 'end_of_track' as const },
-                ].map((item) => (
-                  <button
-                    key={item.mode}
-                    onClick={() => {
-                      onSetSleepTimer(item.mode);
-                      setIsSleepTimerMenuOpen(false);
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-[10px] text-zinc-200 hover:bg-white/10 hover:text-white transition-colors"
-                  >
-                    {item.label}
-                  </button>
-                ))}
-                {sleepTimerActive && onCancelSleepTimer && (
-                  <button
-                    onClick={() => {
-                      onCancelSleepTimer();
-                      setIsSleepTimerMenuOpen(false);
-                    }}
-                    className="w-full text-left px-3 py-2 rounded-[10px] text-red-400 hover:bg-white/10 transition-colors mt-1"
-                  >
-                    Matikan Timer
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Radio / Now Playing Overview */}
+      {/* 3. KANAN (30%): Lirik + Antrean + Volume Slider + More Menu */}
+      <div className="flex items-center justify-end gap-3 w-[30%] min-w-[200px] max-w-[340px] flex-shrink-0">
+        {/* Lyrics Button */}
         {onToggleOverview && (
           <button
             onClick={onToggleOverview}
-            aria-label="Panel Sedang Diputar"
-            title="Panel Sedang Diputar"
-            className={`w-9 h-9 rounded-[10px] flex items-center justify-center transition-all cursor-pointer ${
+            className={`p-2 rounded-xl transition-all cursor-pointer ${
               isOverviewOpen
-                ? 'bg-white/15 text-white'
-                : 'text-zinc-400 hover:text-white hover:bg-white/10'
+                ? 'bg-white/20 text-white shadow-sm'
+                : 'text-[#8E8E93] hover:text-white hover:bg-white/10'
             }`}
+            title="Lirik Kinetik & Info"
           >
-            <Radio size={18} strokeWidth={1.8} />
+            <MessageSquareText size={17} strokeWidth={1.8} />
           </button>
         )}
 
-        {/* Antrean (Queue) */}
+        {/* Antrean Button */}
         {onToggleQueue && (
           <button
             onClick={onToggleQueue}
-            aria-label="Antrean"
-            title="Antrean Pemutar"
-            className={`w-9 h-9 rounded-[10px] flex items-center justify-center transition-all cursor-pointer ${
+            aria-label="Antrean Putar"
+            title="Antrean Putar"
+            className={`p-2 rounded-xl transition-all cursor-pointer ${
               isQueueOpen
-                ? 'bg-white/15 text-white'
-                : 'text-zinc-400 hover:text-white hover:bg-white/10'
+                ? 'bg-white/20 text-white shadow-sm'
+                : 'text-[#8E8E93] hover:text-white hover:bg-white/10'
             }`}
           >
-            <ListMusic size={18} strokeWidth={1.8} />
+            <ListMusic size={17} strokeWidth={1.8} />
           </button>
         )}
 
-        {/* Equalizer */}
-        <button
-          onClick={onToggleEqualizer}
-          aria-label="Equalizer"
-          title="Equalizer 8-Band"
-          className={`h-9 px-2.5 rounded-[10px] flex items-center gap-1.5 text-xs font-medium transition-all cursor-pointer ${
-            isEqualizerOpen
-              ? 'bg-white text-black font-semibold'
-              : 'text-zinc-400 hover:text-white hover:bg-white/10'
-          }`}
-        >
-          <Sliders size={16} strokeWidth={1.8} />
-          <span>EQ</span>
-        </button>
-
-        {/* Volume: ikon 18px, slider 96px */}
-        <div
-          className="flex items-center gap-1.5 pl-2"
-          onWheel={(e) => {
-            e.preventDefault();
-            const delta = e.deltaY < 0 ? 0.05 : -0.05;
-            onVolumeChange(Math.max(0, Math.min(1, volume + delta)));
-          }}
-        >
+        {/* Volume Group */}
+        <div className="flex items-center gap-2 group/vol">
           <button
             onClick={onToggleMute}
-            aria-label={isMuted ? 'Bunyikan' : 'Bisukan'}
-            title={isMuted ? 'Bunyikan' : 'Bisukan'}
-            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            aria-label={isMuted || volume === 0 ? 'Batal Bisukan' : 'Bisukan'}
+            title={isMuted || volume === 0 ? 'Batal Bisukan' : 'Bisukan'}
+            className="text-[#8E8E93] hover:text-white transition-colors cursor-pointer"
           >
-            {effectiveVolume === 0 ? (
-              <VolumeX size={18} strokeWidth={1.8} />
-            ) : effectiveVolume < 0.5 ? (
-              <Volume1 size={18} strokeWidth={1.8} />
+            {isMuted || volume === 0 ? (
+              <VolumeX size={17} strokeWidth={1.8} />
+            ) : volume < 0.5 ? (
+              <Volume1 size={17} strokeWidth={1.8} />
             ) : (
-              <Volume2 size={18} strokeWidth={1.8} />
+              <Volume2 size={17} strokeWidth={1.8} />
             )}
           </button>
 
           <div
             ref={volumeBarRef}
             onMouseDown={handleVolMouseDown}
-            className="w-[96px] h-3.5 flex items-center group cursor-pointer relative"
+            className="w-20 h-1 group-hover/vol:h-1.5 bg-white/20 hover:bg-white/30 rounded-full overflow-hidden relative cursor-pointer transition-all"
           >
-            <div className="w-full h-1 group-hover:h-1.5 bg-zinc-800 rounded-full overflow-hidden transition-all duration-150">
-              <div
-                className={`h-full bg-white rounded-full ${isDraggingVol ? '' : 'transition-all duration-75'}`}
-                style={{ width: `${effectiveVolume * 100}%` }}
-              />
-            </div>
             <div
-              className={`absolute w-2.5 h-2.5 bg-white rounded-full shadow pointer-events-none -translate-x-1/2 transition-opacity duration-120 ${
-                isDraggingVol ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-              }`}
-              style={{ left: `${effectiveVolume * 100}%` }}
+              className="h-full bg-white rounded-full transition-all"
+              style={{ width: `${effectiveVolume * 100}%` }}
             />
           </div>
+        </div>
+
+        {/* More Menu Dropdown Popover */}
+        <div className="relative" ref={moreMenuRef}>
+          <button
+            onClick={() => setIsMoreMenuOpen((prev) => !prev)}
+            className={`p-2 rounded-xl transition-all cursor-pointer ${
+              isMoreMenuOpen
+                ? 'bg-white/20 text-white'
+                : 'text-[#8E8E93] hover:text-white hover:bg-white/10'
+            }`}
+            title="Opsi Lainnya"
+          >
+            <MoreHorizontal size={18} />
+          </button>
+
+          {isMoreMenuOpen && (
+            <div className="absolute right-0 bottom-12 mb-2 w-52 bg-[#18181B] border border-white/10 rounded-2xl p-1.5 shadow-2xl backdrop-blur-xl z-50 animate-in fade-in zoom-in-95 duration-150">
+              <button
+                onClick={() => {
+                  onToggleEqualizer();
+                  setIsMoreMenuOpen(false);
+                }}
+                className="w-full px-3 py-2 rounded-xl flex items-center gap-3 text-xs font-medium text-white/90 hover:bg-white/10 transition-colors text-left cursor-pointer"
+              >
+                <Sliders size={15} className="text-[#8E8E93]" />
+                <span>Equalizer 8-Band</span>
+              </button>
+
+              {onToggleMiniPlayer && (
+                <button
+                  onClick={() => {
+                    onToggleMiniPlayer();
+                    setIsMoreMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl flex items-center gap-3 text-xs font-medium text-white/90 hover:bg-white/10 transition-colors text-left cursor-pointer"
+                >
+                  <PictureInPicture2 size={15} className="text-[#8E8E93]" />
+                  <span>Mini Player Melayang</span>
+                </button>
+              )}
+
+              {onSetSleepTimer && (
+                <button
+                  onClick={() => {
+                    setIsSleepTimerMenuOpen(true);
+                    setIsMoreMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl flex items-center justify-between text-xs font-medium text-white/90 hover:bg-white/10 transition-colors text-left cursor-pointer"
+                >
+                  <div className="flex items-center gap-3">
+                    <Moon size={15} className="text-[#8E8E93]" />
+                    <span>Pengatur Waktu Tidur</span>
+                  </div>
+                  {sleepTimerActive && (
+                    <span className="text-[10px] text-emerald-400 font-mono">{sleepTimerFormatted}</span>
+                  )}
+                </button>
+              )}
+
+              {currentTrack && onStartDownload && (
+                <button
+                  onClick={() => {
+                    onStartDownload(currentTrack);
+                    setIsMoreMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl flex items-center gap-3 text-xs font-medium text-white/90 hover:bg-white/10 transition-colors text-left cursor-pointer"
+                >
+                  <Download size={15} className="text-[#8E8E93]" />
+                  <span>Unduh Lagu Ini</span>
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
     </footer>

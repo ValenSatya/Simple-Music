@@ -726,10 +726,10 @@ export const ImportModal: React.FC<ImportModalProps> = ({
                   </div>
 
                   {spotifyResult.type !== 'track' && (
-                    <div className="space-y-2 pt-1 border-t border-white/5">
+                    <div className="space-y-2 pt-2">
                       <input
                         type="text"
-                        placeholder="Nama playlist di AuraAudio"
+                        placeholder="Nama playlist di Simple Music"
                         value={targetPlaylistName}
                         onChange={(e) => setTargetPlaylistName(e.target.value)}
                         className="w-full h-8 px-3 bg-[#121214] rounded-[6px] text-xs text-[#F4F4F0] placeholder-[#8D8D93] focus:outline-none"

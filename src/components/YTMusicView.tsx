@@ -1165,7 +1165,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
               <div className="relative z-10">
                 <button
                   onClick={() => setSelectedArtistProfile(null)}
-                  className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/50 hover:bg-black/80 text-[#F4F4F0] text-xs font-medium backdrop-blur-md border border-white/10 transition-all cursor-pointer shadow-md active:scale-95"
+                  className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#18181B] hover:bg-[#222226] text-[#F4F4F0] text-xs font-medium backdrop-blur-md transition-all cursor-pointer shadow-md active:scale-95"
                 >
                   <ArrowLeft size={15} />
                   <span>Kembali</span>
@@ -1175,7 +1175,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
               {/* Artist Header Metadata with Portrait and Info */}
               <div className="relative z-10 flex items-end gap-6 pt-6">
                 {selectedArtistProfile.bannerUrl && (
-                  <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-full overflow-hidden bg-[#1D1D24] border-2 border-white/10 shadow-2xl flex-shrink-0">
+                  <div className="w-28 h-28 sm:w-36 sm:h-36 rounded-full overflow-hidden bg-[#1D1D24] shadow-2xl flex-shrink-0">
                     <img
                       src={selectedArtistProfile.bannerUrl}
                       alt={selectedArtistProfile.name}
@@ -1234,7 +1234,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                       }
                     }
                   }}
-                  className="w-11 h-11 rounded-full bg-[#1A1A20] hover:bg-[#25252D] text-zinc-400 hover:text-white flex items-center justify-center border border-white/[0.06] transition-colors cursor-pointer disabled:opacity-40"
+                  className="w-11 h-11 rounded-full bg-[#1A1A20] hover:bg-[#25252D] text-zinc-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
                   title="Acak Lagu Teratas"
                 >
                   <Shuffle size={18} />
@@ -1243,7 +1243,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                 {onDownloadBatch && selectedArtistProfile.topSongs.length > 0 && (
                   <button
                     onClick={() => onDownloadBatch(selectedArtistProfile.topSongs.map(convertItemToTrack))}
-                    className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1A1A20] hover:bg-[#25252D] border border-white/[0.06] text-xs font-medium text-[#F4F4F0] transition-colors cursor-pointer"
+                    className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#1A1A20] hover:bg-[#25252D] text-xs font-medium text-[#F4F4F0] transition-colors cursor-pointer"
                     title="Unduh seluruh lagu teratas artis ini"
                   >
                     <Download size={14} className="text-[#F4F4F0]" />
@@ -1293,7 +1293,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                     ))}
                   </div>
                 ) : (
-                  <div className="py-8 text-center text-xs text-zinc-400 bg-[#141418] rounded-[12px] border border-white/[0.04]">
+                  <div className="py-8 text-center text-xs text-zinc-400 bg-[#141418] rounded-[12px]">
                     Tidak ada lagu populer yang ditemukan.
                   </div>
                 )}
@@ -1311,7 +1311,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                         className={`h-8 px-3.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
                           artistDiscographyTab === 'all'
                             ? 'bg-white text-black'
-                            : 'bg-[#141418] hover:bg-[#1A1A20] text-zinc-400 hover:text-white border border-white/[0.04]'
+                            : 'bg-[#141418] hover:bg-[#1A1A20] text-zinc-400 hover:text-white'
                         }`}
                       >
                         Semua
@@ -1322,7 +1322,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                           className={`h-8 px-3.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
                             artistDiscographyTab === 'albums'
                               ? 'bg-white text-black'
-                              : 'bg-[#141418] hover:bg-[#1A1A20] text-zinc-400 hover:text-white border border-white/[0.04]'
+                              : 'bg-[#141418] hover:bg-[#1A1A20] text-zinc-400 hover:text-white'
                           }`}
                         >
                           Album
@@ -1334,7 +1334,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                           className={`h-8 px-3.5 rounded-full text-xs font-medium transition-all cursor-pointer ${
                             artistDiscographyTab === 'singles'
                               ? 'bg-white text-black'
-                              : 'bg-[#141418] hover:bg-[#1A1A20] text-zinc-400 hover:text-white border border-white/[0.04]'
+                              : 'bg-[#141418] hover:bg-[#1A1A20] text-zinc-400 hover:text-white'
                           }`}
                         >
                           Single & EP
@@ -1353,9 +1353,9 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                       <div
                         key={item.id}
                         onClick={() => handleSearch(item.title, true)}
-                        className="group p-3 rounded-[14px] bg-[#141418] hover:bg-[#1A1A20] border border-white/[0.04] hover:border-white/[0.08] transition-all cursor-pointer flex flex-col select-none"
+                        className="group p-3 rounded-[14px] bg-[#141418] hover:bg-[#1A1A20] transition-all cursor-pointer flex flex-col select-none"
                       >
-                        <div className="relative aspect-square w-full rounded-[10px] overflow-hidden bg-[#1D1D24] mb-2.5 shadow-md border border-white/[0.06]">
+                        <div className="relative aspect-square w-full rounded-[10px] overflow-hidden bg-[#1D1D24] mb-2.5 shadow-md">
                           {item.thumbnailUrl ? (
                             <img src={item.thumbnailUrl} alt={item.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300" />
                           ) : (
@@ -1403,7 +1403,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                     setRefreshKey((k) => k + 1);
                     setTimeout(() => setIsRefreshing(false), 500);
                   }}
-                  className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#141418] hover:bg-[#1A1A20] text-zinc-300 hover:text-white border border-white/[0.04] hover:border-white/[0.08] text-xs font-medium transition-all duration-200 cursor-pointer active:scale-95 shadow-sm"
+                  className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#141418] hover:bg-[#1A1A20] text-zinc-300 hover:text-white text-xs font-medium transition-all duration-200 cursor-pointer active:scale-95 shadow-sm"
                   title="Segarkan rekomendasi musik"
                 >
                   <RotateCw
@@ -1417,7 +1417,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                 </button>
 
                 {/* Filter Pills */}
-                <div className="flex items-center gap-1.5 p-1 rounded-full bg-[#141418] border border-white/[0.04]">
+                <div className="flex items-center gap-1.5 p-1 rounded-full bg-[#141418]">
                   {(
                     [
                       { id: 'all', label: 'Semua' },
@@ -1469,7 +1469,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                 .slice(0, 3);
 
               return (
-                <div className="relative overflow-hidden rounded-[22px] bg-[#131317] border border-white/[0.06] p-6 lg:p-7 shadow-[0_12px_40px_rgba(0,0,0,0.45)] select-none group transition-all duration-300">
+                <div className="relative overflow-hidden rounded-[22px] bg-[#131317] p-6 lg:p-7 shadow-[0_12px_40px_rgba(0,0,0,0.45)] select-none group transition-all duration-300">
                   {/* Dynamic Cover Ambient Glow */}
                   {heroTrack.thumbnailUrl && (
                     <div
@@ -1483,8 +1483,8 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                   <div className="relative z-10 flex flex-col lg:flex-row items-stretch justify-between gap-6 lg:gap-8">
                     {/* Left Section: Featured Spotlight with Artwork + Editorial Info (Close Proximity) */}
                     <div className="flex flex-col sm:flex-row items-start sm:items-center gap-6 flex-1 min-w-0">
-                      {/* Cover Art with deep drop shadow, subtle border & hover play */}
-                      <div className="relative w-44 h-44 sm:w-48 sm:h-48 lg:w-52 lg:h-52 rounded-[18px] overflow-hidden flex-shrink-0 bg-[#1A1A22] shadow-[0_16px_36px_rgba(0,0,0,0.6)] border border-white/[0.08] group/art">
+                      {/* Cover Art with deep drop shadow & hover play */}
+                      <div className="relative w-44 h-44 sm:w-48 sm:h-48 lg:w-52 lg:h-52 rounded-[18px] overflow-hidden flex-shrink-0 bg-[#1A1A22] shadow-[0_16px_36px_rgba(0,0,0,0.6)] group/art">
                         {heroTrack.thumbnailUrl ? (
                           <img
                             src={heroTrack.thumbnailUrl}
@@ -1511,7 +1511,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                       <div className="flex flex-col justify-between flex-1 min-w-0 py-1 space-y-3">
                         <div>
                           <div className="flex items-center gap-2 mb-2 flex-wrap">
-                            <span className="text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full bg-white/[0.08] text-zinc-200 border border-white/[0.08] w-fit">
+                            <span className="text-[10px] font-bold tracking-wider uppercase px-2.5 py-0.5 rounded-full bg-[#1F1F24] text-zinc-200 w-fit">
                               {currentSpotlight.badge}
                             </span>
                             <span className="text-xs text-zinc-400 font-medium truncate max-w-xs">
@@ -1543,7 +1543,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
 
                           <button
                             onClick={() => onAddTracksToQueue([heroTrack])}
-                            className="px-4 h-10 rounded-full bg-white/[0.06] hover:bg-white/[0.1] text-zinc-200 hover:text-white text-xs font-medium flex items-center gap-2 border border-white/[0.08] transition-colors cursor-pointer active:scale-95"
+                            className="px-4 h-10 rounded-full bg-[#1E1E24] hover:bg-[#282830] text-zinc-200 hover:text-white text-xs font-medium flex items-center gap-2 transition-colors cursor-pointer active:scale-95"
                             title="Tambahkan ke antrean putar"
                           >
                             <ListPlus size={15} strokeWidth={1.75} />
@@ -1553,7 +1553,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                           {onStartDownload && (
                             <button
                               onClick={() => onStartDownload(heroTrack)}
-                              className="w-10 h-10 rounded-full bg-white/[0.04] hover:bg-white/[0.08] text-zinc-300 hover:text-white flex items-center justify-center border border-white/[0.06] transition-colors cursor-pointer active:scale-95"
+                              className="w-10 h-10 rounded-full bg-[#1E1E24] hover:bg-[#282830] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer active:scale-95"
                               title="Unduh lagu ini"
                             >
                               <Download size={15} strokeWidth={1.75} />
@@ -1564,9 +1564,9 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                     </div>
 
                     {/* Right Section: "Di Stasiun Ini" Mini Queue (Desktop lg+) */}
-                    <div className="hidden lg:flex flex-col justify-between w-72 xl:w-84 pl-6 border-l border-white/[0.06] flex-shrink-0">
+                    <div className="hidden lg:flex flex-col justify-between w-72 xl:w-84 pl-6 flex-shrink-0">
                       <div>
-                        <div className="flex items-center justify-between pb-2 mb-2 border-b border-white/[0.04]">
+                        <div className="flex items-center justify-between pb-2 mb-2">
                           <div className="flex items-center gap-2">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                             <span className="text-[11px] font-bold text-zinc-300 uppercase tracking-wider">
@@ -1585,7 +1585,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                               onClick={() => onPlayTrack(ct)}
                               className="group/item flex items-center gap-3 p-2 rounded-[10px] hover:bg-white/[0.06] cursor-pointer transition-colors"
                             >
-                              <div className="relative w-9 h-9 rounded-[6px] overflow-hidden bg-[#1E1E26] flex-shrink-0 border border-white/[0.06]">
+                              <div className="relative w-9 h-9 rounded-[6px] overflow-hidden bg-[#1E1E26] flex-shrink-0">
                                 {ct.thumbnailUrl ? (
                                   <img src={ct.thumbnailUrl} alt={ct.title} className="w-full h-full object-cover" />
                                 ) : (
@@ -1616,7 +1616,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                       </div>
 
                       {/* Integrated Slide Navigation & Indicators */}
-                      <div className="flex items-center justify-between pt-3 mt-1 border-t border-white/[0.04]">
+                      <div className="flex items-center justify-between pt-3 mt-1">
                         <div className="flex items-center gap-1.5">
                           {spotlightItems.map((_, idx) => (
                             <button
@@ -1639,7 +1639,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                                 (prev) => (prev - 1 + spotlightItems.length) % spotlightItems.length
                               )
                             }
-                            className="w-7 h-7 rounded-full bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 hover:text-white flex items-center justify-center border border-white/[0.06] transition-colors cursor-pointer"
+                            className="w-7 h-7 rounded-full bg-[#1E1E24] hover:bg-[#282830] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                             title="Sebelumnya"
                           >
                             <ChevronLeft size={14} strokeWidth={2} />
@@ -1648,7 +1648,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                             onClick={() =>
                               setActiveHeroIndex((prev) => (prev + 1) % spotlightItems.length)
                             }
-                            className="w-7 h-7 rounded-full bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 hover:text-white flex items-center justify-center border border-white/[0.06] transition-colors cursor-pointer"
+                            className="w-7 h-7 rounded-full bg-[#1E1E24] hover:bg-[#282830] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                             title="Berikutnya"
                           >
                             <ChevronRight size={14} strokeWidth={2} />
@@ -1659,7 +1659,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                   </div>
 
                   {/* Mobile / Tablet Slide Controls (hidden on lg+) */}
-                  <div className="flex lg:hidden items-center justify-between pt-4 mt-3 border-t border-white/[0.04] relative z-10">
+                  <div className="flex lg:hidden items-center justify-between pt-4 mt-3 relative z-10">
                     <div className="flex items-center gap-1.5">
                       {spotlightItems.map((_, idx) => (
                         <button
@@ -1681,7 +1681,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                             (prev) => (prev - 1 + spotlightItems.length) % spotlightItems.length
                           )
                         }
-                        className="w-7 h-7 rounded-full bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 hover:text-white flex items-center justify-center border border-white/[0.06] transition-colors cursor-pointer"
+                        className="w-7 h-7 rounded-full bg-[#1E1E24] hover:bg-[#282830] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                         title="Sebelumnya"
                       >
                         <ChevronLeft size={14} strokeWidth={2} />
@@ -1690,7 +1690,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                         onClick={() =>
                           setActiveHeroIndex((prev) => (prev + 1) % spotlightItems.length)
                         }
-                        className="w-7 h-7 rounded-full bg-white/[0.04] hover:bg-white/[0.1] text-zinc-300 hover:text-white flex items-center justify-center border border-white/[0.06] transition-colors cursor-pointer"
+                        className="w-7 h-7 rounded-full bg-[#1E1E24] hover:bg-[#282830] text-zinc-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
                         title="Berikutnya"
                       >
                         <ChevronRight size={14} strokeWidth={2} />
@@ -1738,9 +1738,9 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                       <div
                         key={`heavy-${item.id}`}
                         onClick={() => onPlayTrack(item)}
-                        className="group p-3.5 rounded-[16px] bg-[#141418] hover:bg-[#1A1A20] border border-white/[0.04] hover:border-white/[0.08] transition-all duration-200 cursor-pointer select-none flex flex-col shadow-[0_4px_16px_rgba(0,0,0,0.3)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.5)] active:scale-[0.98]"
+                        className="group p-3.5 rounded-[16px] bg-[#141418] hover:bg-[#1A1A20] transition-all duration-200 cursor-pointer select-none flex flex-col shadow-[0_4px_16px_rgba(0,0,0,0.3)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.5)] active:scale-[0.98]"
                       >
-                        <div className="relative aspect-square w-full rounded-[10px] overflow-hidden bg-[#1D1D24] mb-3 shadow-md border border-white/[0.06]">
+                        <div className="relative aspect-square w-full rounded-[10px] overflow-hidden bg-[#1D1D24] mb-3 shadow-md">
                           {item.thumbnailUrl ? (
                             <img
                               src={item.thumbnailUrl}
@@ -1807,7 +1807,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                     <div
                       key={`top-${track.id}-${rankIndex}`}
                       onClick={() => onPlayTrack(track)}
-                      className="h-14 px-3.5 rounded-[12px] bg-[#141418] hover:bg-[#1A1A20] border border-white/[0.03] hover:border-white/[0.06] flex items-center gap-3.5 group transition-all duration-200 cursor-pointer select-none shadow-sm"
+                      className="h-14 px-3.5 rounded-[12px] bg-[#141418] hover:bg-[#1A1A20] flex items-center gap-3.5 group transition-all duration-200 cursor-pointer select-none shadow-sm"
                     >
                       {/* Rank / Play Indicator */}
                       <div className="w-5 flex items-center justify-center flex-shrink-0">
@@ -1820,7 +1820,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                       </div>
 
                       {/* Cover Artwork */}
-                      <div className="w-10 h-10 rounded-[6px] overflow-hidden bg-[#1D1D24] border border-white/[0.06] flex-shrink-0">
+                      <div className="w-10 h-10 rounded-[6px] overflow-hidden bg-[#1D1D24] flex-shrink-0">
                         {track.thumbnailUrl ? (
                           <img
                             src={track.thumbnailUrl}
@@ -1931,7 +1931,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                     <div
                       key={cat.title}
                       onClick={() => handleSearch(cat.query, true)}
-                      className={`h-24 p-4 rounded-[14px] bg-gradient-to-br ${cat.color} bg-[#141418] hover:bg-[#1A1A20] border border-white/[0.06] hover:border-white/[0.12] flex flex-col justify-between cursor-pointer select-none group transition-all duration-200 shadow-md hover:scale-[1.02] active:scale-[0.98]`}
+                      className={`h-24 p-4 rounded-[14px] bg-gradient-to-br ${cat.color} bg-[#141418] hover:bg-[#1A1A20] flex flex-col justify-between cursor-pointer select-none group transition-all duration-200 shadow-md hover:scale-[1.02] active:scale-[0.98]`}
                     >
                       <span className="text-sm font-bold text-white tracking-tight block drop-shadow-sm">
                         {cat.title}
@@ -1965,9 +1965,9 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                     <div
                       key={art.id}
                       onClick={() => handleOpenArtist(art)}
-                      className="group p-4 rounded-[16px] bg-[#141418] hover:bg-[#1A1A20] border border-white/[0.04] hover:border-white/[0.08] transition-all duration-200 cursor-pointer select-none flex flex-col items-center text-center shadow-[0_4px_16px_rgba(0,0,0,0.3)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.5)] active:scale-[0.98]"
+                      className="group p-4 rounded-[16px] bg-[#141418] hover:bg-[#1A1A20] transition-all duration-200 cursor-pointer select-none flex flex-col items-center text-center shadow-[0_4px_16px_rgba(0,0,0,0.3)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.5)] active:scale-[0.98]"
                     >
-                      <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden bg-[#1D1D24] mb-3 border border-white/[0.08] shadow-lg group-hover:scale-105 transition-transform duration-200 flex-shrink-0 relative flex items-center justify-center">
+                      <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-full overflow-hidden bg-[#1D1D24] mb-3 shadow-lg group-hover:scale-105 transition-transform duration-200 flex-shrink-0 relative flex items-center justify-center">
                         <span className="text-xl font-bold text-zinc-400 select-none">
                           {(art.name || 'A').charAt(0).toUpperCase()}
                         </span>
@@ -1989,7 +1989,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                       <p className="text-[11px] text-zinc-400 font-normal truncate w-full mt-0.5">
                         {art.subscribers}
                       </p>
-                      <span className="mt-2 px-2.5 py-0.5 rounded-full bg-white/[0.04] border border-white/[0.06] text-[10px] font-medium text-zinc-400 uppercase tracking-wider">
+                      <span className="mt-2 px-2.5 py-0.5 rounded-full bg-[#1E1E22] text-[10px] font-medium text-zinc-400 uppercase tracking-wider">
                         {personalizedData?.seedArtist ? 'Artis Terkait' : 'Artis'}
                       </span>
                     </div>
@@ -2111,7 +2111,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                             {cat.title}
                           </span>
                           <span className="text-[11px] font-mono text-[#8D8D93] uppercase tracking-wider block">
-                            AuraAudio
+                            Simple Music
                           </span>
                         </div>
                       ))}
@@ -2244,7 +2244,7 @@ export const YTMusicView: React.FC<YTMusicViewProps> = ({
                           id: categorizedResults.topResult.videoId || categorizedResults.topResult.title,
                           title: categorizedResults.topResult.title,
                           artist: categorizedResults.topResult.artist,
-                          duration: 0,
+                          duration: categorizedResults.topResult.duration || 0,
                           sourceType: 'youtube',
                           url: categorizedResults.topResult.url || (categorizedResults.topResult.videoId ? `https://www.youtube.com/watch?v=${categorizedResults.topResult.videoId}` : ''),
                           thumbnailUrl: categorizedResults.topResult.thumbnailUrl,

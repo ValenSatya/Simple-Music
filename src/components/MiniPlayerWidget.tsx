@@ -81,7 +81,7 @@ export const MiniPlayerWidget: React.FC = () => {
               {currentTrack?.title || 'Tidak Ada Lagu'}
             </h4>
             <p className="text-[11px] text-[#8E8E93] truncate mt-0.5">
-              {currentTrack?.artist || 'AuraAudio'}
+              {currentTrack?.artist || 'Simple Music'}
             </p>
           </div>
         </div>

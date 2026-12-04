@@ -24,6 +24,7 @@ export interface YTMusicArtistProfile {
   name: string;
   subscribers?: string;
   bannerUrl?: string;
+  thumbnailUrl?: string;
   description?: string;
   topSongs: YTMusicTrackItem[];
   albums: YTMusicAlbumItem[];
@@ -40,6 +41,23 @@ export interface YTMusicAlbumItem {
   browseId?: string;
 }
 
+export interface YTMusicAlbumDetail {
+  id: string;
+  browseId?: string;
+  title: string;
+  artist: string;
+  artistBrowseId?: string;
+  year?: string;
+  genre?: string;
+  thumbnailUrl: string;
+  tracks: YTMusicTrackItem[];
+  trackCount: number;
+  totalDuration?: number;
+  description?: string;
+  copyright?: string;
+  otherAlbums?: YTMusicAlbumItem[];
+}
+
 export interface YTMusicTopResult {
   title: string;
   artist: string;
@@ -48,6 +66,7 @@ export interface YTMusicTopResult {
   videoId?: string;
   browseId?: string;
   url?: string;
+  duration?: number;
 }
 
 export interface YTMusicSearchCategorized {
@@ -78,7 +97,15 @@ export interface YTMusicPersonalizedDiscovery {
 export class YTMusicClient {
   private static categorizedSearchCache = new Map<string, { timestamp: number; data: YTMusicSearchCategorized }>();
   private static artistDetailsCache = new Map<string, { timestamp: number; data: YTMusicArtistProfile }>();
+  private static albumDetailsCache = new Map<string, { timestamp: number; data: YTMusicAlbumDetail }>();
   private static discoveryCache = new Map<string, { timestamp: number; data: YTMusicPersonalizedDiscovery }>();
+  private static forYouFeedCache: {
+    timestamp: number;
+    data: {
+      newReleases: YTMusicTrackItem[];
+      latestAlbums: { id: string; name: string; artist: string; cover: string }[];
+    };
+  } | null = null;
   private static runYtDlpJson(args: string[]): Promise<any[]> {
     return new Promise((resolve, reject) => {
       const ytdl = getYtDlpPath();
@@ -134,6 +161,19 @@ export class YTMusicClient {
     const blacklist =
       /\b(reaction|reacting|reacts|review|interview|vlog|behind the scenes|making of|gameplay|walkthrough|tutorial|guitar tab|bass tab|drum cover|vocal coach|sped up|nightcore|slowed|reverb|1 hour|10 hour|loop|karaoke|parody|meme|tiktok remix|audition|podcast|lawn mower|mowing|grass cutter|music library|sound library|stock music|royalty free|sound effect|backing track|bgm collection|pine music|concert pine|free download|relaxing piano|sleep music|study music)\b/i;
     return blacklist.test(title) || blacklist.test(channel);
+  }
+
+  private static isBannedOrJunkSong(title: string, artist: string): boolean {
+    const t = (title || '').toLowerCase();
+    const a = (artist || '').toLowerCase();
+
+    const bannedPattern =
+      /\b(reaction|reacting|review|interview|vlog|sped up|nightcore|slowed|reverb|karaoke|parody|meme|tiktok remix|audition|podcast|dangdut|koplo|remix|dj\s|jedag|jedug|tribute|acoustic cover|cover|india|indian|bollywood|hindi|punjabi|tamil|telugu|bhojpuri|malayalam|bengali|marathi|kannada|urdu|haryana|gujarati|batak|sunda|jawa|tarling|campursari|kendang|sawer|pantura|top\s*100|top\s*50|top\s*40|top\s*30|top\s*25|top\s*20|top\s*10|best of|compilation|greatest hits|nonstop|medley|full album|1 hour|10 hour|mashup|tribute band|soundtrack version|songs collection|top songs|top hits|top tracks|hits collection|collection)\b/i;
+
+    if (bannedPattern.test(t) || bannedPattern.test(a)) return true;
+    if (t.includes('top 100') || t.includes('top 50') || t.includes('top 25') || t.includes('top 20') || t.includes('top 10')) return true;
+    if (t.includes('collection') || t.includes('songs collection') || t.includes('top songs') || t.includes('top hits') || t.includes('top tracks')) return true;
+    return false;
   }
 
   private static cleanSongTitle(rawTitle: string): string {
@@ -253,7 +293,7 @@ export class YTMusicClient {
           rawArtist = parts[0]?.trim() || 'Unknown Artist';
         }
 
-        if (this.isJunkVideo(rawTitle, rawArtist)) continue;
+        if (this.isJunkVideo(rawTitle, rawArtist) || this.isBannedOrJunkSong(rawTitle, rawArtist)) continue;
 
         let duration = 0;
         for (let idx = col1Runs.length - 1; idx >= 0; idx--) {
@@ -376,7 +416,7 @@ export class YTMusicClient {
 
         const rawTitle = item.title || '';
         const channel = item.channel || item.uploader || '';
-        if (this.isJunkVideo(rawTitle, channel)) continue;
+        if (this.isJunkVideo(rawTitle, channel) || this.isBannedOrJunkSong(rawTitle, channel)) continue;
 
         const dur = Math.round(item.duration || 0);
         const thumbs = item.thumbnails || [];
@@ -539,15 +579,16 @@ export class YTMusicClient {
             pageType === 'MUSIC_PAGE_TYPE_TRACK' ||
             (videoId && !browseId && firstToken !== 'video' && firstToken !== 'episode' && firstToken !== 'podcast')
           ) {
-            if (this.isJunkVideo(rawTitle, fullCol1)) continue;
+            if (this.isJunkVideo(rawTitle, fullCol1) || this.isBannedOrJunkSong(rawTitle, fullCol1)) continue;
             if (videoId && !seenSongIds.has(videoId)) {
               seenSongIds.add(videoId);
 
               let duration = 0;
               for (let i = col1Runs.length - 1; i >= 0; i--) {
-                const t = col1Runs[i]?.text?.trim();
-                if (/^\d+:\d{2}(:\d{2})?$/.test(t)) {
-                  duration = this.parseDuration(t);
+                const t = col1Runs[i]?.text?.trim() || '';
+                const m = t.match(/(?:^|\s|•)(\d+:\d{2}(?::\d{2})?)(?:$|\s|•)/);
+                if (m) {
+                  duration = this.parseDuration(m[1]);
                   break;
                 }
               }
@@ -557,9 +598,10 @@ export class YTMusicClient {
                 for (const fc of item.fixedColumns) {
                   const runs = fc?.musicResponsiveListItemFixedColumnRenderer?.text?.runs || [];
                   for (const r of runs) {
-                    const text = r?.text?.trim();
-                    if (/^\d+:\d{2}(:\d{2})?$/.test(text)) {
-                      duration = this.parseDuration(text);
+                    const text = r?.text?.trim() || '';
+                    const m = text.match(/(?:^|\s|•)(\d+:\d{2}(?::\d{2})?)(?:$|\s|•)/);
+                    if (m) {
+                      duration = this.parseDuration(m[1]);
                       break;
                     }
                   }
@@ -572,9 +614,10 @@ export class YTMusicClient {
                 for (let c = 2; c < item.flexColumns.length; c++) {
                   const runs = item.flexColumns[c]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
                   for (let idx = runs.length - 1; idx >= 0; idx--) {
-                    const text = runs[idx]?.text?.trim();
-                    if (/^\d+:\d{2}(:\d{2})?$/.test(text)) {
-                      duration = this.parseDuration(text);
+                    const text = runs[idx]?.text?.trim() || '';
+                    const m = text.match(/(?:^|\s|•)(\d+:\d{2}(?::\d{2})?)(?:$|\s|•)/);
+                    if (m) {
+                      duration = this.parseDuration(m[1]);
                       break;
                     }
                   }
@@ -668,6 +711,7 @@ export class YTMusicClient {
             thumbnailUrl: songs[0].thumbnailUrl,
             videoId: songs[0].id,
             url: songs[0].url,
+            duration: songs[0].duration,
           };
         } else if (artists.length > 0) {
           topResult = {
@@ -730,6 +774,7 @@ export class YTMusicClient {
     let name = artistName || 'Artis';
     let subscribers = '';
     let bannerUrl = '';
+    let thumbnailUrl = '';
     let description = '';
     const topSongs: YTMusicTrackItem[] = [];
     const albums: YTMusicAlbumItem[] = [];
@@ -743,8 +788,9 @@ export class YTMusicClient {
       if (!browseId || !browseId.startsWith('UC')) {
         if (verified.browseId) browseId = verified.browseId;
       }
-      if (!bannerUrl && verified.thumbnailUrl) {
-        bannerUrl = verified.thumbnailUrl;
+      if (verified.thumbnailUrl) {
+        thumbnailUrl = verified.thumbnailUrl;
+        if (!bannerUrl) bannerUrl = verified.thumbnailUrl;
       }
       if (verified.name) {
         name = verified.name;
@@ -756,8 +802,9 @@ export class YTMusicClient {
         const cat = await this.searchCategorized(name);
         if (cat.artists && cat.artists.length > 0 && cat.artists[0].browseId) {
           browseId = cat.artists[0].browseId;
-          if (!bannerUrl && cat.artists[0].thumbnailUrl) {
-            bannerUrl = cat.artists[0].thumbnailUrl;
+          if (cat.artists[0].thumbnailUrl) {
+            if (!thumbnailUrl) thumbnailUrl = cat.artists[0].thumbnailUrl;
+            if (!bannerUrl) bannerUrl = cat.artists[0].thumbnailUrl;
           }
         }
       } catch {}
@@ -808,8 +855,15 @@ export class YTMusicClient {
               '';
             const thumbs = header.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
             if (thumbs.length > 0) {
-              bannerUrl = thumbs[thumbs.length - 1].url;
-              bannerUrl = bannerUrl.replace(/=w\d+-h\d+.*$/, '=w2880-h1200-p-l90-rj');
+              const lastThumb = thumbs[thumbs.length - 1].url;
+              bannerUrl = lastThumb.replace(/=w\d+-h\d+.*$/, '=w2880-h1200-p-l90-rj');
+              if (!thumbnailUrl) {
+                thumbnailUrl = lastThumb.replace(/=w\d+-h\d+.*$/, '=w540-h540-l90-rj');
+              }
+            }
+            const fgThumbs = header.foregroundThumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
+            if (fgThumbs.length > 0) {
+              thumbnailUrl = fgThumbs[fgThumbs.length - 1].url.replace(/=w\d+-h\d+.*$/, '=w540-h540-l90-rj');
             }
             description = header.description?.runs?.map((r: any) => r.text).join('').trim() || '';
           }
@@ -918,11 +972,19 @@ export class YTMusicClient {
       } catch {}
     }
 
+    if (!thumbnailUrl && topSongs.length > 0) {
+      thumbnailUrl = topSongs[0].thumbnailUrl;
+    }
+    if (!bannerUrl && thumbnailUrl) {
+      bannerUrl = thumbnailUrl;
+    }
+
     const profile: YTMusicArtistProfile = {
       id: browseId || name,
       name,
       subscribers,
       bannerUrl,
+      thumbnailUrl,
       description,
       topSongs,
       albums,
@@ -936,6 +998,206 @@ export class YTMusicClient {
     this.artistDetailsCache.set(key, { timestamp: now, data: profile });
 
     return profile;
+  }
+
+  public static async getAlbumDetails(
+    browseId: string,
+    albumTitle?: string,
+    artistName?: string
+  ): Promise<YTMusicAlbumDetail> {
+    const key = (browseId || albumTitle || '').toLowerCase().trim();
+    if (!key) {
+      return {
+        id: '',
+        title: albumTitle || 'Album',
+        artist: artistName || 'Artis',
+        thumbnailUrl: '',
+        tracks: [],
+        trackCount: 0,
+      };
+    }
+
+    const cached = this.albumDetailsCache.get(key);
+    const now = Date.now();
+    if (cached && now - cached.timestamp < 30 * 60 * 1000) {
+      return cached.data;
+    }
+
+    let title = albumTitle || 'Album';
+    let artist = artistName || 'Artis';
+    let artistBrowseId = '';
+    let year = '';
+    let genre = '';
+    let description = '';
+    let thumbnailUrl = '';
+    let copyright = '';
+    const tracks: YTMusicTrackItem[] = [];
+    const otherAlbums: YTMusicAlbumItem[] = [];
+    const seenSongIds = new Set<string>();
+
+    // 1. If browseId is available and valid, browse YouTube Music Innertube API
+    if (browseId && (browseId.startsWith('MPREb_') || browseId.startsWith('VL') || browseId.startsWith('FEmusic_library'))) {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 6000);
+
+        const url = 'https://music.youtube.com/youtubei/v1/browse';
+        const payload: any = {
+          context: {
+            client: {
+              clientName: 'WEB_REMIX',
+              clientVersion: '1.20240401.01.00',
+              hl: 'id',
+              gl: 'ID',
+            },
+          },
+          browseId,
+        };
+
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            Referer: 'https://music.youtube.com/',
+            Origin: 'https://music.youtube.com',
+          },
+          body: JSON.stringify(payload),
+          signal: controller.signal,
+        });
+
+        clearTimeout(timeoutId);
+
+        if (res.ok) {
+          const data: any = await res.json();
+          const header = data.header?.musicDetailHeaderRenderer || data.header?.musicAlbumReleaseHeaderRenderer;
+          if (header) {
+            const hTitle = header.title?.runs?.map((r: any) => r.text).join('').trim();
+            if (hTitle) title = hTitle;
+
+            const subtitleRuns = header.subtitle?.runs || [];
+            if (subtitleRuns.length > 0) {
+              for (const r of subtitleRuns) {
+                const text = r.text?.trim();
+                if (!text || text === '•') continue;
+                if (/^\d{4}$/.test(text)) {
+                  year = text;
+                } else if (!artist || artist === 'Artis') {
+                  artist = text;
+                  if (r.navigationEndpoint?.browseEndpoint?.browseId) {
+                    artistBrowseId = r.navigationEndpoint.browseEndpoint.browseId;
+                  }
+                }
+              }
+            }
+
+            const thumbs =
+              header.thumbnail?.croppedSquareThumbnailRenderer?.thumbnail?.thumbnails ||
+              header.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails ||
+              [];
+            if (thumbs.length > 0) {
+              thumbnailUrl = thumbs[thumbs.length - 1].url;
+              thumbnailUrl = thumbnailUrl.replace(/=w\d+-h\d+.*$/, '=w800-h800-l90-rj');
+            }
+
+            description = header.description?.runs?.map((r: any) => r.text).join('').trim() || '';
+          }
+
+          const sections =
+            data.contents?.singleColumnBrowseResultsRenderer?.tabs?.[0]?.tabRenderer?.content?.sectionListRenderer?.contents || [];
+
+          for (const s of sections) {
+            const shelf = s.musicShelfRenderer;
+            if (shelf) {
+              for (const item of shelf.contents || []) {
+                const r = item.musicResponsiveListItemRenderer;
+                if (!r) continue;
+
+                const col0Runs = r.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
+                const rawTitle = col0Runs.map((x: any) => x.text).join('').trim();
+                const videoId =
+                  r.playlistItemData?.videoId ||
+                  r.overlay?.musicItemThumbnailOverlayRenderer?.content?.musicPlayButtonRenderer?.playNavigationEndpoint?.watchEndpoint?.videoId ||
+                  r.navigationEndpoint?.watchEndpoint?.videoId;
+
+                if (!videoId || !rawTitle || seenSongIds.has(videoId)) continue;
+                seenSongIds.add(videoId);
+
+                const col1Runs = r.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [];
+                let duration = 0;
+                for (let i = col1Runs.length - 1; i >= 0; i--) {
+                  const t = col1Runs[i]?.text?.trim();
+                  if (/^\d+:\d{2}(:\d{2})?$/.test(t)) {
+                    duration = this.parseDuration(t);
+                    break;
+                  }
+                }
+
+                const itemThumbs = r.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails || [];
+                let thumb = itemThumbs.length > 0 ? itemThumbs[itemThumbs.length - 1].url : thumbnailUrl;
+                if (thumb) thumb = thumb.replace(/=w\d+-h\d+.*$/, '=w544-h544-l90-rj');
+
+                tracks.push({
+                  id: videoId,
+                  title: this.cleanSongTitle(rawTitle),
+                  artist: artist || artistName || 'Artis',
+                  duration,
+                  thumbnailUrl: thumb || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+                  url: `https://www.youtube.com/watch?v=${videoId}`,
+                });
+              }
+            }
+          }
+        }
+      } catch (err: any) {
+        console.warn('Innertube album browse error:', err?.message || err);
+      }
+    }
+
+    // 2. Fallback: If tracks are empty or no browseId, search YouTube Music for album
+    if (tracks.length === 0) {
+      try {
+        const query = `${title} ${artist !== 'Artis' ? artist : ''}`;
+        const searchResults = await this.search(query);
+        for (const s of searchResults.slice(0, 16)) {
+          if (!seenSongIds.has(s.id)) {
+            seenSongIds.add(s.id);
+            tracks.push(s);
+          }
+        }
+        if (!thumbnailUrl && tracks.length > 0) {
+          thumbnailUrl = tracks[0].thumbnailUrl;
+        }
+      } catch {}
+    }
+
+    const totalDuration = tracks.reduce((acc, t) => acc + (t.duration || 0), 0);
+
+    const result: YTMusicAlbumDetail = {
+      id: browseId || title,
+      browseId,
+      title,
+      artist,
+      artistBrowseId,
+      year: year || '2024',
+      genre: genre || 'Pop / Rock',
+      thumbnailUrl: thumbnailUrl || '',
+      tracks,
+      trackCount: tracks.length,
+      totalDuration,
+      description,
+      copyright: copyright || `© ${year || '2024'} ${artist}`,
+      otherAlbums,
+    };
+
+    if (this.albumDetailsCache.size > 100) {
+      const firstKey = this.albumDetailsCache.keys().next().value;
+      if (firstKey) this.albumDetailsCache.delete(firstKey);
+    }
+    this.albumDetailsCache.set(key, { timestamp: now, data: result });
+
+    return result;
   }
 
 
@@ -1753,5 +2015,241 @@ export class YTMusicClient {
     this.discoveryCache.set(cacheKey, { timestamp: now, data: finalDiscovery });
 
     return finalDiscovery;
+  }
+
+  public static async getForYouFeed(): Promise<{
+    newReleases: YTMusicTrackItem[];
+    latestAlbums: { id: string; name: string; artist: string; cover: string }[];
+  }> {
+    const now = Date.now();
+    if (this.forYouFeedCache && now - this.forYouFeedCache.timestamp < 3600 * 1000) {
+      return this.forYouFeedCache.data;
+    }
+
+    try {
+      // 1. Fetch songs from verified top global superstar artists
+      const globalArtists = [
+        'Sabrina Carpenter',
+        'Billie Eilish',
+        'The Weeknd',
+        'Lady Gaga Bruno Mars',
+        'Linkin Park',
+        'Dua Lipa',
+        'Taylor Swift',
+        'Chappell Roan',
+      ];
+
+      const songPromises = globalArtists.map((artist) =>
+        this.searchViaInnertube(artist, true).catch(() => [])
+      );
+
+      // 2. Fetch authentic global acclaimed studio albums
+      const globalAlbumQueries = [
+        'Short n Sweet Sabrina Carpenter album',
+        'HIT ME HARD AND SOFT Billie Eilish album',
+        'From Zero Linkin Park album',
+        'After Hours The Weeknd album',
+        'Radical Optimism Dua Lipa album',
+        'The Tortured Poets Department Taylor Swift album',
+        'Moon Music Coldplay album',
+        'GUTS Olivia Rodrigo album',
+      ];
+
+      const albumPromises = globalAlbumQueries.map(async (query) => {
+        try {
+          const url = 'https://music.youtube.com/youtubei/v1/search';
+          const payload = {
+            context: { client: { clientName: 'WEB_REMIX', clientVersion: '1.20240401.01.00', hl: 'en', gl: 'US' } },
+            query,
+            params: 'EgWKAQIYAWoQEAMQBBAJEAoQBRAREBAQFQ%3D%3D',
+          };
+          const res = await fetch(url, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)',
+              Referer: 'https://music.youtube.com/',
+              Origin: 'https://music.youtube.com',
+            },
+            body: JSON.stringify(payload),
+          });
+          if (!res.ok) return null;
+          const data: any = await res.json();
+          const renderers = this.findRenderers(data);
+          for (const r of renderers) {
+            const rawTitle = (r.title?.runs || r.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [])
+              .map((x: any) => x.text)
+              .join('')
+              .trim();
+            let rawArtist = (r.subtitle?.runs || r.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text?.runs || [])
+              .map((x: any) => x.text)
+              .join('')
+              .trim();
+            rawArtist = rawArtist.replace(/^Album\s*•\s*/i, '').replace(/\s*•\s*\d{4}.*$/, '').trim();
+
+            const thumbs =
+              r.thumbnail?.musicThumbnailRenderer?.thumbnail?.thumbnails ||
+              r.thumbnailRenderer?.musicThumbnailRenderer?.thumbnail?.thumbnails ||
+              [];
+            let cover = thumbs.length > 0 ? thumbs[thumbs.length - 1].url : '';
+            if (cover) cover = cover.replace(/=w\d+-h\d+.*$/, '=w544-h544-l90-rj');
+
+            const browseId =
+              r.navigationEndpoint?.browseEndpoint?.browseId ||
+              r.title?.runs?.[0]?.navigationEndpoint?.browseEndpoint?.browseId ||
+              rawTitle;
+
+            if (rawTitle && !this.isBannedOrJunkSong(rawTitle, rawArtist)) {
+              return {
+                id: browseId,
+                name: rawTitle,
+                artist: rawArtist || 'Artis Global',
+                cover,
+              };
+            }
+          }
+          return null;
+        } catch {
+          return null;
+        }
+      });
+
+      const [artistSongResults, albumResults] = await Promise.all([
+        Promise.all(songPromises),
+        Promise.all(albumPromises),
+      ]);
+
+      const gatheredSongs: YTMusicTrackItem[] = [];
+      const seenSongIds = new Set<string>();
+
+      for (const artistTracks of artistSongResults) {
+        let count = 0;
+        for (const t of artistTracks) {
+          if (!t || !t.id || seenSongIds.has(t.id)) continue;
+          if (this.isBannedOrJunkSong(t.title, t.artist)) continue;
+          if (t.duration && (t.duration < 60 || t.duration > 420)) continue;
+          seenSongIds.add(t.id);
+          gatheredSongs.push(t);
+          count++;
+          if (count >= 2) break;
+        }
+      }
+
+      const validAlbums = (albumResults.filter(Boolean) as {
+        id: string;
+        name: string;
+        artist: string;
+        cover: string;
+      }[]);
+
+      const result = {
+        newReleases: gatheredSongs.slice(0, 16),
+        latestAlbums: validAlbums.slice(0, 8),
+      };
+
+      if (result.newReleases.length > 0 || result.latestAlbums.length > 0) {
+        this.forYouFeedCache = { timestamp: now, data: result };
+      }
+
+      return result;
+    } catch (e) {
+      console.error('getForYouFeed error:', e);
+      return { newReleases: [], latestAlbums: [] };
+    }
+  }
+
+  private static ytLyricsCache = new Map<string, { lyrics: string; source: string; timestamp: number }>();
+
+  /**
+   * Fetches official lyrics directly from YouTube Music Innertube API
+   */
+  public static async getYTMusicLyrics(videoId: string): Promise<{ lyrics: string; source: string } | null> {
+    if (!videoId || !/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+      return null;
+    }
+
+    const cached = this.ytLyricsCache.get(videoId);
+    if (cached && Date.now() - cached.timestamp < 24 * 3600 * 1000) {
+      return { lyrics: cached.lyrics, source: cached.source };
+    }
+
+    try {
+      const headers = {
+        'Content-Type': 'application/json',
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        Referer: 'https://music.youtube.com/',
+        Origin: 'https://music.youtube.com',
+      };
+
+      const clientContext = {
+        client: {
+          clientName: 'WEB_REMIX',
+          clientVersion: '1.20240401.01.00',
+          hl: 'en',
+          gl: 'US',
+        },
+      };
+
+      // 1. Next endpoint to discover lyrics tab and browseId
+      const nextRes = await fetch('https://music.youtube.com/youtubei/v1/next', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          context: clientContext,
+          videoId,
+        }),
+      });
+
+      if (!nextRes.ok) return null;
+      const nextData: any = await nextRes.json();
+
+      const tabs: any[] =
+        nextData.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer?.watchNextTabbedResultsRenderer
+          ?.tabs || [];
+
+      let lyricsBrowseId = '';
+      for (const t of tabs) {
+        const title = t.tabRenderer?.title?.runs?.[0]?.text?.toLowerCase() || '';
+        const bId = t.tabRenderer?.endpoint?.browseEndpoint?.browseId;
+        if (title.includes('lyric') || (bId && bId.startsWith('MPLYt'))) {
+          lyricsBrowseId = bId;
+          break;
+        }
+      }
+
+      if (!lyricsBrowseId) return null;
+
+      // 2. Browse endpoint to fetch lyric text and attribution
+      const browseRes = await fetch('https://music.youtube.com/youtubei/v1/browse', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          context: clientContext,
+          browseId: lyricsBrowseId,
+        }),
+      });
+
+      if (!browseRes.ok) return null;
+      const browseData: any = await browseRes.json();
+
+      const shelf =
+        browseData.contents?.sectionListRenderer?.contents?.[0]?.musicDescriptionShelfRenderer;
+      if (!shelf) return null;
+
+      const runs: any[] = shelf.description?.runs || [];
+      const text = runs.map((r: any) => r.text || '').join('').trim();
+      if (!text) return null;
+
+      const footerRuns: any[] = shelf.footer?.runs || [];
+      const source = footerRuns.map((r: any) => r.text || '').join('').trim() || 'YouTube Music';
+
+      const resObj = { lyrics: text, source, timestamp: Date.now() };
+      this.ytLyricsCache.set(videoId, resObj);
+      return { lyrics: text, source };
+    } catch (e) {
+      console.warn('[YTMusicClient] getYTMusicLyrics error:', e);
+      return null;
+    }
   }
 }
