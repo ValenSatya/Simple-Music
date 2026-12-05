@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, memo } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   Track,
   UserProfile,
@@ -11,7 +12,7 @@ import { useCoverColors } from '../hooks/useCoverColors';
 import { useLyrics } from '../hooks/useLyrics';
 import { useArtistAvatar } from '../hooks/useArtistAvatar';
 import { LyricLine } from '../services/lyricsService';
-import { getMiniLyricAnimClasses, getFullLyricRowMotionClasses } from '../utils/lyricAnimations';
+import { getMiniLyricMotionPreset, getFullLyricMotionProps } from '../utils/lyricAnimations';
 import {
   X,
   Disc,
@@ -102,13 +103,16 @@ const SidebarLyricRow = memo<SidebarLyricRowProps>(
     const showSubRomanized = Boolean(romanizeLyrics && line.romanized && romanizeMode === 'sub');
     const primaryText =
       romanizeLyrics && line.romanized && romanizeMode === 'replace' ? line.romanized : line.text;
-    const motionClasses = getFullLyricRowMotionClasses(fullAnimation, isActive, isPast, 'hover:opacity-80');
+    const motionCfg = getFullLyricMotionProps(fullAnimation, isActive, isPast, 0.44);
 
     return (
-      <div
+      <motion.div
         ref={(el) => registerRef(index, el)}
         onClick={() => onSelect(line, index)}
-        className={`cursor-pointer py-1 leading-snug select-none origin-left text-white ${motionClasses}`}
+        initial={false}
+        animate={motionCfg.animate}
+        transition={motionCfg.transition}
+        className="cursor-pointer py-1 leading-snug select-none origin-left text-white will-change-transform hover:opacity-85"
         style={
           isActive
             ? {
@@ -126,7 +130,7 @@ const SidebarLyricRow = memo<SidebarLyricRowProps>(
             {line.romanized}
           </p>
         )}
-      </div>
+      </motion.div>
     );
   }
 );
@@ -170,7 +174,7 @@ export const PlaylistOverviewPanel: React.FC<PlaylistOverviewPanelProps> = ({
   fullLyricAnimation = 'kinetic_scale',
   onToggleRomanize,
 }) => {
-  const miniAnim = getMiniLyricAnimClasses(miniLyricAnimation);
+  const miniPreset = getMiniLyricMotionPreset(miniLyricAnimation);
   // 3-Mode switcher matching Figma (Lyrics / Main / Queue)
   const [activeTab, setActiveTab] = useState<'lyrics' | 'main' | 'queue'>('main');
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
@@ -208,34 +212,7 @@ export const PlaylistOverviewPanel: React.FC<PlaylistOverviewPanelProps> = ({
     [lyricsLineRefs]
   );
 
-  // Track exiting line for smooth single-line lyric swap in Main side-player view
   const currentLiveLine = activeIndex >= 0 && activeLines[activeIndex] ? activeLines[activeIndex] : null;
-  const [exitingLine, setExitingLine] = useState<{ key: string; text: string; romanized?: string } | null>(null);
-  const prevLiveRef = useRef<{ index: number; line: LyricLine | null; trackId?: string }>({
-    index: -1,
-    line: null,
-    trackId: undefined,
-  });
-
-  React.useEffect(() => {
-    const prev = prevLiveRef.current;
-    if (prev.trackId !== currentTrack?.id) {
-      setExitingLine(null);
-      prevLiveRef.current = { index: activeIndex, line: currentLiveLine, trackId: currentTrack?.id };
-      return;
-    }
-    if (prev.index !== activeIndex && prev.line) {
-      setExitingLine({
-        key: `${prev.index}-${prev.line.time}`,
-        text: prev.line.text,
-        romanized: prev.line.romanized,
-      });
-      const timer = window.setTimeout(() => setExitingLine(null), 260);
-      prevLiveRef.current = { index: activeIndex, line: currentLiveLine, trackId: currentTrack?.id };
-      return () => window.clearTimeout(timer);
-    }
-    prevLiveRef.current = { index: activeIndex, line: currentLiveLine, trackId: currentTrack?.id };
-  }, [activeIndex, currentLiveLine, currentTrack?.id]);
 
   const { avatarUrl: artistAvatarUrl, primaryArtist } = useArtistAvatar(currentTrack?.artist);
 
@@ -453,47 +430,44 @@ export const PlaylistOverviewPanel: React.FC<PlaylistOverviewPanelProps> = ({
             }`}
             title={activeLines.length > 0 ? 'Lihat semua lirik' : undefined}
           >
-            {exitingLine && (
-              <div
-                key={`exit-${exitingLine.key}`}
-                className={`${miniAnim.exitClass} pointer-events-none absolute inset-x-0.5 bottom-1`}
-              >
-                <p className="text-[17px] font-bold text-white leading-snug line-clamp-2">
-                  {romanizeLyrics && exitingLine.romanized && romanizeMode === 'replace'
-                    ? exitingLine.romanized
-                    : exitingLine.text}
-                </p>
-                {romanizeLyrics && exitingLine.romanized && romanizeMode === 'sub' && (
-                  <p className="text-[11px] font-medium text-white/65 mt-0.5 line-clamp-1">
-                    {exitingLine.romanized}
-                  </p>
-                )}
-              </div>
-            )}
-
-            {currentLiveLine ? (
-              <div key={`live-${activeIndex}-${currentLiveLine.time}`} className={miniAnim.enterClass}>
-                <p
-                  className="text-[17px] font-bold text-white leading-snug line-clamp-2 group-hover:text-white/90 transition-colors"
-                  style={{ textShadow: '0 2px 16px rgba(0,0,0,0.55)' }}
+            <AnimatePresence mode="popLayout" initial={false}>
+              {currentLiveLine ? (
+                <motion.div
+                  key={`live-${currentTrack?.id || 't'}-${activeIndex}-${currentLiveLine.time}`}
+                  initial={miniPreset.initial}
+                  animate={miniPreset.animate}
+                  exit={miniPreset.exit}
+                  transition={miniPreset.transition}
+                  className="w-full origin-left will-change-transform"
                 >
-                  {romanizeLyrics && currentLiveLine.romanized && romanizeMode === 'replace'
-                    ? currentLiveLine.romanized
-                    : currentLiveLine.text}
-                </p>
-                {romanizeLyrics && currentLiveLine.romanized && romanizeMode === 'sub' && (
-                  <p className="text-[11px] font-medium text-white/75 mt-0.5 line-clamp-1">
-                    {currentLiveLine.romanized}
+                  <p
+                    className="text-[17px] font-bold text-white leading-snug line-clamp-2 group-hover:text-white/90 transition-colors"
+                    style={{ textShadow: '0 2px 16px rgba(0,0,0,0.55)' }}
+                  >
+                    {romanizeLyrics && currentLiveLine.romanized && romanizeMode === 'replace'
+                      ? currentLiveLine.romanized
+                      : currentLiveLine.text}
                   </p>
-                )}
-              </div>
-            ) : !isLyricsLoading && activeLines.length > 0 ? (
-              <p className="text-sm font-medium text-white/40 truncate animate-pulse">
-                {romanizeLyrics && activeLines[0].romanized && romanizeMode === 'replace'
-                  ? activeLines[0].romanized
-                  : activeLines[0].text}
-              </p>
-            ) : null}
+                  {romanizeLyrics && currentLiveLine.romanized && romanizeMode === 'sub' && (
+                    <p className="text-[11px] font-medium text-white/75 mt-0.5 line-clamp-1">
+                      {currentLiveLine.romanized}
+                    </p>
+                  )}
+                </motion.div>
+              ) : !isLyricsLoading && activeLines.length > 0 ? (
+                <motion.p
+                  key="preview-first-line"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 0.4 }}
+                  exit={{ opacity: 0 }}
+                  className="text-sm font-medium text-white truncate"
+                >
+                  {romanizeLyrics && activeLines[0].romanized && romanizeMode === 'replace'
+                    ? activeLines[0].romanized
+                    : activeLines[0].text}
+                </motion.p>
+              ) : null}
+            </AnimatePresence>
           </div>
         </div>
       )}

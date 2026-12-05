@@ -1,9 +1,10 @@
 import React, { useState, useCallback, memo } from 'react';
+import { motion } from 'motion/react';
 import { Track, LyricsRomanizeMode, FullLyricAnimationStyle } from '../types/music';
 import { useTrackCover } from '../utils/coverArt';
 import { useLyrics } from '../hooks/useLyrics';
 import { LyricLine } from '../services/lyricsService';
-import { getFullLyricRowMotionClasses } from '../utils/lyricAnimations';
+import { getFullLyricMotionProps } from '../utils/lyricAnimations';
 import {
   Minimize2,
   Play,
@@ -61,13 +62,16 @@ const FullscreenLyricRow = memo<FullscreenLyricRowProps>(
     const showSubRomanized = Boolean(romanizeLyrics && line.romanized && romanizeMode === 'sub');
     const primaryText =
       romanizeLyrics && line.romanized && romanizeMode === 'replace' ? line.romanized : line.text;
-    const motionClasses = getFullLyricRowMotionClasses(fullAnimation, isActive, isPast, 'hover:opacity-65');
+    const motionCfg = getFullLyricMotionProps(fullAnimation, isActive, isPast, 0.34);
 
     return (
-      <div
+      <motion.div
         ref={(el) => registerRef(index, el)}
         onClick={() => onSelect(line, index)}
-        className={`cursor-pointer origin-left text-white ${motionClasses}`}
+        initial={false}
+        animate={motionCfg.animate}
+        transition={motionCfg.transition}
+        className="cursor-pointer origin-left text-white will-change-transform hover:opacity-85"
         style={
           isActive
             ? {
@@ -87,7 +91,7 @@ const FullscreenLyricRow = memo<FullscreenLyricRowProps>(
             {line.romanized}
           </p>
         )}
-      </div>
+      </motion.div>
     );
   }
 );

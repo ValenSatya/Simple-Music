@@ -1,11 +1,14 @@
+import type { TargetAndTransition, Transition } from 'motion/react';
 import { FullLyricAnimationStyle, MiniLyricAnimationStyle } from '../types/music';
 
 export interface MiniLyricAnimationOption {
   id: MiniLyricAnimationStyle;
   label: string;
   desc: string;
-  enterClass: string;
-  exitClass: string;
+  initial: TargetAndTransition;
+  animate: TargetAndTransition;
+  exit: TargetAndTransition;
+  transition: Transition;
 }
 
 export interface FullLyricAnimationOption {
@@ -17,45 +20,57 @@ export interface FullLyricAnimationOption {
 export const MINI_LYRIC_ANIMATIONS: MiniLyricAnimationOption[] = [
   {
     id: 'slide_up',
-    label: 'Slide Up Fade',
-    desc: 'Mengalir halus naik dari bawah',
-    enterClass: 'animate-mini-slide-in',
-    exitClass: 'animate-mini-slide-out',
+    label: 'Fluid Slide',
+    desc: 'Mengalir halus naik dengan fisika pegas',
+    initial: { opacity: 0, y: 14 },
+    animate: { opacity: 1, y: 0 },
+    exit: { opacity: 0, y: -14 },
+    transition: { type: 'spring', stiffness: 300, damping: 28, mass: 0.8 },
   },
   {
     id: 'blur_dissolve',
     label: 'Soft Focus Dissolve',
-    desc: 'Fokus tajam perlahan dari buram lembut',
-    enterClass: 'animate-mini-blur-in',
-    exitClass: 'animate-mini-blur-out',
+    desc: 'Fokus lembut dari buram menjadi tajam',
+    initial: { opacity: 0, y: 6, filter: 'blur(6px)' },
+    animate: { opacity: 1, y: 0, filter: 'blur(0px)' },
+    exit: { opacity: 0, y: -6, filter: 'blur(6px)' },
+    transition: { duration: 0.42, ease: [0.22, 1, 0.36, 1] },
   },
   {
     id: 'spring_pop',
-    label: 'Elastic Pop',
-    desc: 'Pantulan pegas ringan saat berganti',
-    enterClass: 'animate-mini-spring-in',
-    exitClass: 'animate-mini-spring-out',
+    label: 'Elastic Spring',
+    desc: 'Pantulan elastis natural saat berganti',
+    initial: { opacity: 0, y: 10, scale: 0.9 },
+    animate: { opacity: 1, y: 0, scale: 1 },
+    exit: { opacity: 0, scale: 0.92 },
+    transition: { type: 'spring', stiffness: 420, damping: 20, mass: 0.7 },
   },
   {
     id: 'type_reveal',
-    label: 'Curtain Wipe',
+    label: 'Curtain Reveal',
     desc: 'Tersingkap halus dari kiri ke kanan',
-    enterClass: 'animate-mini-wipe-in',
-    exitClass: 'animate-mini-fade-out',
+    initial: { opacity: 0.15, x: -6, clipPath: 'inset(0 100% 0 0)' },
+    animate: { opacity: 1, x: 0, clipPath: 'inset(0 0% 0 0)' },
+    exit: { opacity: 0, x: 6 },
+    transition: { duration: 0.44, ease: [0.22, 1, 0.36, 1] },
   },
   {
     id: 'zoom_drift',
     label: 'Cinema Zoom',
-    desc: 'Mendekat perlahan dari kedalaman layar',
-    enterClass: 'animate-mini-zoom-in',
-    exitClass: 'animate-mini-zoom-out',
+    desc: 'Mendekat halus dari kedalaman layar',
+    initial: { opacity: 0, scale: 0.86 },
+    animate: { opacity: 1, scale: 1 },
+    exit: { opacity: 0, scale: 1.08 },
+    transition: { type: 'spring', stiffness: 280, damping: 26 },
   },
   {
     id: 'fade',
     label: 'Clean Crossfade',
     desc: 'Transisi memudar tenang di tempat',
-    enterClass: 'animate-mini-fade-in',
-    exitClass: 'animate-mini-fade-out',
+    initial: { opacity: 0 },
+    animate: { opacity: 1 },
+    exit: { opacity: 0 },
+    transition: { duration: 0.34, ease: 'easeInOut' },
   },
 ];
 
@@ -63,7 +78,7 @@ export const FULL_LYRIC_ANIMATIONS: FullLyricAnimationOption[] = [
   {
     id: 'kinetic_scale',
     label: 'Kinetic Scale',
-    desc: 'Membesar tegas ke depan saat aktif',
+    desc: 'Membesar pegas ke depan saat baris aktif',
   },
   {
     id: 'float_lift',
@@ -92,66 +107,78 @@ export const FULL_LYRIC_ANIMATIONS: FullLyricAnimationOption[] = [
   },
 ];
 
-export function getMiniLyricAnimClasses(style: MiniLyricAnimationStyle = 'slide_up') {
-  return (
-    MINI_LYRIC_ANIMATIONS.find((m) => m.id === style) || MINI_LYRIC_ANIMATIONS[0]
-  );
+export function getMiniLyricMotionPreset(style: MiniLyricAnimationStyle = 'slide_up'): MiniLyricAnimationOption {
+  return MINI_LYRIC_ANIMATIONS.find((m) => m.id === style) || MINI_LYRIC_ANIMATIONS[0];
 }
 
-/**
- * Returns GPU-composited transform + opacity + transition classes ONLY (zero layout reflow)
- */
-export function getFullLyricRowMotionClasses(
+export function getFullLyricMotionProps(
   style: FullLyricAnimationStyle = 'kinetic_scale',
   isActive: boolean,
   isPast: boolean,
-  inactiveHoverOpacity: string = 'hover:opacity-75'
-): string {
-  const pastOp = isPast ? 'opacity-[0.38]' : 'opacity-[0.46]';
+  inactiveOpacity: number = 0.44
+): { animate: TargetAndTransition; transition: Transition } {
+  const restOpacity = isPast ? Math.max(0.24, inactiveOpacity - 0.08) : inactiveOpacity;
 
   switch (style) {
     case 'float_lift':
-      return `will-change-transform transition-[transform,opacity] duration-400 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        isActive
-          ? 'translate-x-2 -translate-y-0.5 scale-[1.02] opacity-100'
-          : `translate-x-0 translate-y-0 scale-[0.9] ${pastOp} ${inactiveHoverOpacity}`
-      }`;
+      return {
+        animate: {
+          scale: isActive ? 1.02 : 0.9,
+          x: isActive ? 10 : 0,
+          y: isActive ? -2 : 0,
+          opacity: isActive ? 1 : restOpacity,
+        },
+        transition: { type: 'spring', stiffness: 230, damping: 24, mass: 0.85 },
+      };
     case 'cascade_glide':
-      return `will-change-transform transition-[transform,opacity] duration-450 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-        isActive
-          ? 'translate-x-3 scale-100 opacity-100'
-          : isPast
-          ? '-translate-x-1 scale-[0.88] opacity-[0.34] hover:opacity-75'
-          : `translate-x-0 scale-[0.88] opacity-[0.42] ${inactiveHoverOpacity}`
-      }`;
+      return {
+        animate: {
+          scale: isActive ? 1 : 0.88,
+          x: isActive ? 14 : isPast ? -4 : 0,
+          opacity: isActive ? 1 : restOpacity,
+        },
+        transition: { type: 'spring', stiffness: 250, damping: 25, mass: 0.8 },
+      };
     case 'elastic_bounce':
-      return `will-change-transform transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.34,1.56,0.64,1)] ${
-        isActive
-          ? 'scale-[1.04] opacity-100'
-          : `scale-[0.85] ${pastOp} ${inactiveHoverOpacity}`
-      }`;
+      return {
+        animate: {
+          scale: isActive ? 1.04 : 0.86,
+          x: 0,
+          y: 0,
+          opacity: isActive ? 1 : restOpacity,
+        },
+        transition: { type: 'spring', stiffness: 360, damping: 17, mass: 0.7 },
+      };
     case 'spotlight_glow':
-      return `will-change-transform transition-[transform,opacity] duration-350 ease-out ${
-        isActive
-          ? 'scale-100 opacity-100'
-          : isPast
-          ? 'scale-[0.98] opacity-[0.26] hover:opacity-70'
-          : 'scale-[0.98] opacity-[0.3] hover:opacity-75'
-      }`;
+      return {
+        animate: {
+          scale: isActive ? 1 : 0.97,
+          x: 0,
+          y: 0,
+          opacity: isActive ? 1 : isPast ? 0.22 : 0.28,
+        },
+        transition: { duration: 0.38, ease: [0.22, 1, 0.36, 1] },
+      };
     case 'minimal_fade':
-      return `transition-opacity duration-300 ease-out ${
-        isActive
-          ? 'opacity-100'
-          : isPast
-          ? 'opacity-[0.35] hover:opacity-75'
-          : 'opacity-[0.45] hover:opacity-80'
-      }`;
+      return {
+        animate: {
+          scale: 1,
+          x: 0,
+          y: 0,
+          opacity: isActive ? 1 : restOpacity,
+        },
+        transition: { duration: 0.32, ease: 'easeOut' },
+      };
     case 'kinetic_scale':
     default:
-      return `will-change-transform transition-[transform,opacity] duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
-        isActive
-          ? 'scale-100 opacity-100'
-          : `scale-[0.86] ${pastOp} ${inactiveHoverOpacity}`
-      }`;
+      return {
+        animate: {
+          scale: isActive ? 1 : 0.86,
+          x: 0,
+          y: 0,
+          opacity: isActive ? 1 : restOpacity,
+        },
+        transition: { type: 'spring', stiffness: 260, damping: 25, mass: 0.8 },
+      };
   }
 }

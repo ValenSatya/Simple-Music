@@ -1,11 +1,8 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { animate } from 'motion/react';
 import { Track } from '../types/music';
 import { LyricsService, LyricsData, LyricLine } from '../services/lyricsService';
 import { needsRomanization, hasKanjiOrHanzi, romanizeLineOffline } from '../utils/romanize';
-
-function easeOutCubic(t: number): number {
-  return 1 - Math.pow(1 - t, 3);
-}
 
 export function useLyrics(
   currentTrack: Track | null,
@@ -22,15 +19,15 @@ export function useLyrics(
   const containerRef = useRef<HTMLDivElement | null>(null);
   const lineRefs = useRef<Map<number, HTMLElement>>(new Map());
   const userScrollTimerRef = useRef<number | null>(null);
-  const scrollRafRef = useRef<number | null>(null);
+  const scrollControlsRef = useRef<{ stop: () => void } | null>(null);
   const lastActiveIndexRef = useRef<number>(-1);
   const romanizeFetchedTrackRef = useRef<string | null>(null);
 
-  // Cancel any active rAF scroll animation cleanly
+  // Cancel any active Motion spring scroll cleanly
   const cancelScrollAnim = useCallback(() => {
-    if (scrollRafRef.current !== null) {
-      cancelAnimationFrame(scrollRafRef.current);
-      scrollRafRef.current = null;
+    if (scrollControlsRef.current) {
+      scrollControlsRef.current.stop();
+      scrollControlsRef.current = null;
     }
   }, []);
 
@@ -192,7 +189,7 @@ export function useLyrics(
     return found;
   }, [activeLines, currentTime]);
 
-  // High-refresh-rate 60/120fps GPU-friendly rAF ease-out scroll (eliminates Chromium smooth scroll stutter)
+  // Motion spring-physics auto-scroll (silky momentum without Chromium native smooth-scroll stutter)
   const scrollToLine = useCallback(
     (index: number, smooth: boolean = true) => {
       const container = containerRef.current;
@@ -212,24 +209,20 @@ export function useLyrics(
       }
 
       const startTop = container.scrollTop;
-      const delta = desiredScrollTop - startTop;
-      if (Math.abs(delta) < 1) return;
+      if (Math.abs(desiredScrollTop - startTop) < 1) return;
 
-      const durationMs = 400;
-      const startTime = performance.now();
-
-      const step = (now: number) => {
-        const elapsed = now - startTime;
-        const progress = Math.min(1, elapsed / durationMs);
-        container.scrollTop = startTop + delta * easeOutCubic(progress);
-        if (progress < 1) {
-          scrollRafRef.current = requestAnimationFrame(step);
-        } else {
-          scrollRafRef.current = null;
-        }
-      };
-
-      scrollRafRef.current = requestAnimationFrame(step);
+      scrollControlsRef.current = animate(startTop, desiredScrollTop, {
+        type: 'spring',
+        stiffness: 165,
+        damping: 25,
+        mass: 0.9,
+        onUpdate: (latest) => {
+          container.scrollTop = latest;
+        },
+        onComplete: () => {
+          scrollControlsRef.current = null;
+        },
+      });
     },
     [cancelScrollAnim]
   );

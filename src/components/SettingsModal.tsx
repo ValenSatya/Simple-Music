@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   AppSettings,
   DesktopAudioProfile,
@@ -11,7 +12,7 @@ import {
 import {
   MINI_LYRIC_ANIMATIONS,
   FULL_LYRIC_ANIMATIONS,
-  getFullLyricRowMotionClasses,
+  getFullLyricMotionProps,
 } from '../utils/lyricAnimations';
 import {
   X,
@@ -515,13 +516,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       const isSelected = activeStyle === opt.id;
                       const sampleLines = ['And I am wondering...', 'On the city harbor'];
                       const currentIdx = previewTick % 2;
-                      const prevIdx = (previewTick + 1) % 2;
 
                       return (
                         <button
                           key={opt.id}
                           onClick={() => handleMiniLyricAnimChange(opt.id)}
-                          className={`p-3 rounded-[10px] text-left transition-all cursor-pointer flex flex-col gap-2 ${
+                          className={`p-3 rounded-[10px] text-left transition-colors cursor-pointer flex flex-col gap-2 ${
                             isSelected
                               ? 'bg-[#34343A] text-[#F4F4F0]'
                               : 'bg-[#1F1F23] text-[#8D8D93] hover:bg-[#28282E]'
@@ -532,20 +532,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             {isSelected && <Check size={14} className="text-[#F4F4F0] flex-shrink-0" />}
                           </div>
 
-                          {/* Live Looping Motion Preview Stage */}
+                          {/* Live Looping Motion Preview Stage using Motion AnimatePresence */}
                           <div className="w-full h-11 rounded-[6px] bg-[#121214] px-2.5 flex items-center relative overflow-hidden">
-                            <span
-                              key={`mini-exit-${opt.id}-${previewTick}`}
-                              className={`${opt.exitClass} pointer-events-none absolute left-2.5 right-2.5 text-xs font-semibold text-[#F4F4F0]/55 truncate`}
-                            >
-                              {sampleLines[prevIdx]}
-                            </span>
-                            <span
-                              key={`mini-enter-${opt.id}-${previewTick}`}
-                              className={`${opt.enterClass} text-xs font-bold text-[#F4F4F0] truncate w-full`}
-                            >
-                              {sampleLines[currentIdx]}
-                            </span>
+                            <AnimatePresence mode="popLayout" initial={false}>
+                              <motion.span
+                                key={`mini-${opt.id}-${currentIdx}`}
+                                initial={opt.initial}
+                                animate={opt.animate}
+                                exit={opt.exit}
+                                transition={opt.transition}
+                                className="block text-xs font-bold text-[#F4F4F0] truncate w-full origin-left"
+                              >
+                                {sampleLines[currentIdx]}
+                              </motion.span>
+                            </AnimatePresence>
                           </div>
 
                           <p className="text-[10px] text-[#8D8D93] leading-tight">{opt.desc}</p>
@@ -560,7 +560,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div>
                     <h4 className="text-sm font-semibold text-[#F4F4F0] mb-1">Animasi Full Page Lirik</h4>
                     <p className="text-xs text-[#8D8D93]">
-                      Gaya pergerakan daftar lirik pada panel lirik penuh dan layar penuh dengan akselerasi GPU 60 FPS.
+                      Gaya pergerakan daftar lirik dengan fisika pegas Motion pada panel lirik dan layar penuh.
                     </p>
                   </div>
 
@@ -575,7 +575,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <button
                           key={opt.id}
                           onClick={() => handleFullLyricAnimChange(opt.id)}
-                          className={`p-3 rounded-[10px] text-left transition-all cursor-pointer flex flex-col gap-2 ${
+                          className={`p-3 rounded-[10px] text-left transition-colors cursor-pointer flex flex-col gap-2 ${
                             isSelected
                               ? 'bg-[#34343A] text-[#F4F4F0]'
                               : 'bg-[#1F1F23] text-[#8D8D93] hover:bg-[#28282E]'
@@ -586,16 +586,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             {isSelected && <Check size={14} className="text-[#F4F4F0] flex-shrink-0" />}
                           </div>
 
-                          {/* Live 3-Line Looping Full Lyrics Motion Stage */}
+                          {/* Live 3-Line Looping Full Lyrics Motion Stage powered by Motion */}
                           <div className="w-full h-[68px] rounded-[6px] bg-[#121214] px-3 py-1.5 flex flex-col justify-center gap-0.5 overflow-hidden">
                             {sampleRows.map((text, rowIdx) => {
                               const isAct = rowIdx === activeSampleRow;
                               const isPst = rowIdx < activeSampleRow;
-                              const cls = getFullLyricRowMotionClasses(opt.id, isAct, isPst, '');
+                              const motionCfg = getFullLyricMotionProps(opt.id, isAct, isPst, 0.42);
                               return (
-                                <span
+                                <motion.span
                                   key={rowIdx}
-                                  className={`block text-[11px] font-bold leading-tight truncate origin-left text-[#F4F4F0] ${cls}`}
+                                  initial={false}
+                                  animate={motionCfg.animate}
+                                  transition={motionCfg.transition}
+                                  className="block text-[11px] font-bold leading-tight truncate origin-left text-[#F4F4F0] will-change-transform"
                                   style={
                                     isAct && opt.id === 'spotlight_glow'
                                       ? { textShadow: '0 0 12px rgba(255,255,255,0.6)' }
@@ -603,7 +606,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                   }
                                 >
                                   {text}
-                                </span>
+                                </motion.span>
                               );
                             })}
                           </div>
