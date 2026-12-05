@@ -1,10 +1,17 @@
 import React, { useState, useMemo, useRef, memo } from 'react';
-import { Track, UserProfile, LyricsRomanizeMode } from '../types/music';
+import {
+  Track,
+  UserProfile,
+  LyricsRomanizeMode,
+  MiniLyricAnimationStyle,
+  FullLyricAnimationStyle,
+} from '../types/music';
 import { useTrackCover } from '../utils/coverArt';
 import { useCoverColors } from '../hooks/useCoverColors';
 import { useLyrics } from '../hooks/useLyrics';
 import { useArtistAvatar } from '../hooks/useArtistAvatar';
 import { LyricLine } from '../services/lyricsService';
+import { getMiniLyricAnimClasses, getFullLyricRowMotionClasses } from '../utils/lyricAnimations';
 import {
   X,
   Disc,
@@ -63,6 +70,8 @@ interface PlaylistOverviewPanelProps {
   onToggleFullscreen?: () => void;
   romanizeLyrics?: boolean;
   romanizeMode?: LyricsRomanizeMode;
+  miniLyricAnimation?: MiniLyricAnimationStyle;
+  fullLyricAnimation?: FullLyricAnimationStyle;
   onToggleRomanize?: () => void;
 }
 
@@ -73,28 +82,43 @@ interface SidebarLyricRowProps {
   isPast: boolean;
   romanizeLyrics: boolean;
   romanizeMode: LyricsRomanizeMode;
+  fullAnimation: FullLyricAnimationStyle;
   onSelect: (line: LyricLine, index: number) => void;
   registerRef: (index: number, el: HTMLDivElement | null) => void;
 }
 
 const SidebarLyricRow = memo<SidebarLyricRowProps>(
-  ({ line, index, isActive, isPast, romanizeLyrics, romanizeMode, onSelect, registerRef }) => {
+  ({
+    line,
+    index,
+    isActive,
+    isPast,
+    romanizeLyrics,
+    romanizeMode,
+    fullAnimation,
+    onSelect,
+    registerRef,
+  }) => {
     const showSubRomanized = Boolean(romanizeLyrics && line.romanized && romanizeMode === 'sub');
     const primaryText =
       romanizeLyrics && line.romanized && romanizeMode === 'replace' ? line.romanized : line.text;
+    const motionClasses = getFullLyricRowMotionClasses(fullAnimation, isActive, isPast, 'hover:opacity-80');
 
     return (
       <div
         ref={(el) => registerRef(index, el)}
         onClick={() => onSelect(line, index)}
-        className={`cursor-pointer py-1 leading-snug select-none origin-left will-change-transform transition-[transform,opacity] duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`cursor-pointer py-1 leading-snug select-none origin-left text-white ${motionClasses}`}
+        style={
           isActive
-            ? 'text-white scale-100 opacity-100'
-            : isPast
-            ? 'text-white scale-[0.86] opacity-[0.38] hover:opacity-75'
-            : 'text-white scale-[0.86] opacity-[0.48] hover:opacity-85'
-        }`}
-        style={isActive ? { textShadow: '0 2px 18px rgba(255,255,255,0.28)' } : undefined}
+            ? {
+                textShadow:
+                  fullAnimation === 'spotlight_glow'
+                    ? '0 0 28px rgba(255,255,255,0.55)'
+                    : '0 2px 18px rgba(255,255,255,0.28)',
+              }
+            : undefined
+        }
       >
         <p className="text-[21px] font-bold tracking-tight">{primaryText}</p>
         {showSubRomanized && (
@@ -142,8 +166,11 @@ export const PlaylistOverviewPanel: React.FC<PlaylistOverviewPanelProps> = ({
   onToggleFullscreen,
   romanizeLyrics = true,
   romanizeMode = 'sub',
+  miniLyricAnimation = 'slide_up',
+  fullLyricAnimation = 'kinetic_scale',
   onToggleRomanize,
 }) => {
+  const miniAnim = getMiniLyricAnimClasses(miniLyricAnimation);
   // 3-Mode switcher matching Figma (Lyrics / Main / Queue)
   const [activeTab, setActiveTab] = useState<'lyrics' | 'main' | 'queue'>('main');
   const [isMoreMenuOpen, setIsMoreMenuOpen] = useState(false);
@@ -429,7 +456,7 @@ export const PlaylistOverviewPanel: React.FC<PlaylistOverviewPanelProps> = ({
             {exitingLine && (
               <div
                 key={`exit-${exitingLine.key}`}
-                className="animate-single-lyric-out pointer-events-none absolute inset-x-0.5 bottom-1"
+                className={`${miniAnim.exitClass} pointer-events-none absolute inset-x-0.5 bottom-1`}
               >
                 <p className="text-[17px] font-bold text-white leading-snug line-clamp-2">
                   {romanizeLyrics && exitingLine.romanized && romanizeMode === 'replace'
@@ -445,7 +472,7 @@ export const PlaylistOverviewPanel: React.FC<PlaylistOverviewPanelProps> = ({
             )}
 
             {currentLiveLine ? (
-              <div key={`live-${activeIndex}-${currentLiveLine.time}`} className="animate-single-lyric">
+              <div key={`live-${activeIndex}-${currentLiveLine.time}`} className={miniAnim.enterClass}>
                 <p
                   className="text-[17px] font-bold text-white leading-snug line-clamp-2 group-hover:text-white/90 transition-colors"
                   style={{ textShadow: '0 2px 16px rgba(0,0,0,0.55)' }}
@@ -512,6 +539,7 @@ export const PlaylistOverviewPanel: React.FC<PlaylistOverviewPanelProps> = ({
                   isPast={activeIndex !== -1 && index < activeIndex}
                   romanizeLyrics={romanizeLyrics}
                   romanizeMode={romanizeMode}
+                  fullAnimation={fullLyricAnimation}
                   onSelect={handleLineClick}
                   registerRef={registerLineRef}
                 />

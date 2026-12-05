@@ -194,6 +194,20 @@ export interface CrossfadeSettings {
 export type DesktopAudioProfile = 'pure_direct' | 'studio_clarity' | 'spatial_wide';
 export type StreamQualityPreference = 'high_opus' | 'compatible_m4a';
 export type LyricsRomanizeMode = 'sub' | 'replace';
+export type MiniLyricAnimationStyle =
+  | 'slide_up'
+  | 'blur_dissolve'
+  | 'fade'
+  | 'spring_pop'
+  | 'type_reveal'
+  | 'zoom_drift';
+export type FullLyricAnimationStyle =
+  | 'kinetic_scale'
+  | 'float_lift'
+  | 'cascade_glide'
+  | 'spotlight_glow'
+  | 'elastic_bounce'
+  | 'minimal_fade';
 
 export interface AppSettings {
   theme?: 'dark' | 'light';
@@ -212,6 +226,8 @@ export interface AppSettings {
   lyrics?: {
     romanize: boolean;
     romanizeMode: LyricsRomanizeMode;
+    miniAnimation?: MiniLyricAnimationStyle;
+    fullAnimation?: FullLyricAnimationStyle;
   };
   storage: {
     autoBackupPlaylists: boolean;

@@ -1,5 +1,18 @@
-import React, { useState } from 'react';
-import { AppSettings, DesktopAudioProfile, LyricsRomanizeMode, StreamQualityPreference, UserProfile } from '../types/music';
+import React, { useState, useEffect } from 'react';
+import {
+  AppSettings,
+  DesktopAudioProfile,
+  FullLyricAnimationStyle,
+  LyricsRomanizeMode,
+  MiniLyricAnimationStyle,
+  StreamQualityPreference,
+  UserProfile,
+} from '../types/music';
+import {
+  MINI_LYRIC_ANIMATIONS,
+  FULL_LYRIC_ANIMATIONS,
+  getFullLyricRowMotionClasses,
+} from '../utils/lyricAnimations';
 import {
   X,
   Sparkles,
@@ -13,6 +26,8 @@ import {
   QrCode,
   Sun,
   Moon,
+  MessageSquareText,
+  Check,
 } from 'lucide-react';
 import { SyncQrModal } from './SyncQrModal';
 
@@ -46,9 +61,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   audioSampleRate = 48000,
   activeStreamInfo,
 }) => {
-  const [activeTab, setActiveTab] = useState<'visual' | 'audio' | 'account' | 'storage' | 'about'>('visual');
+  const [activeTab, setActiveTab] = useState<'visual' | 'lyrics' | 'audio' | 'account' | 'storage' | 'about'>('visual');
   const [cleanCacheNotice, setCleanCacheNotice] = useState(false);
   const [isSyncQrOpen, setIsSyncQrOpen] = useState(false);
+  const [previewTick, setPreviewTick] = useState(0);
+
+  // Drive live motion demonstrations in Settings when the Lyrics & Animation tab is open
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'lyrics') return;
+    const id = window.setInterval(() => {
+      setPreviewTick((t) => (t + 1) % 600);
+    }, 1450);
+    return () => window.clearInterval(id);
+  }, [isOpen, activeTab]);
 
   if (!isOpen) return null;
 
@@ -134,6 +159,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onUpdateSettings({
       ...settings,
       lyrics: {
+        ...settings.lyrics,
         romanize,
         romanizeMode: settings.lyrics?.romanizeMode || 'sub',
       },
@@ -144,8 +170,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onUpdateSettings({
       ...settings,
       lyrics: {
+        ...settings.lyrics,
         romanize: settings.lyrics?.romanize ?? true,
         romanizeMode,
+      },
+    });
+  };
+
+  const handleMiniLyricAnimChange = (miniAnimation: MiniLyricAnimationStyle) => {
+    onUpdateSettings({
+      ...settings,
+      lyrics: {
+        ...settings.lyrics,
+        romanize: settings.lyrics?.romanize ?? true,
+        romanizeMode: settings.lyrics?.romanizeMode || 'sub',
+        miniAnimation,
+      },
+    });
+  };
+
+  const handleFullLyricAnimChange = (fullAnimation: FullLyricAnimationStyle) => {
+    onUpdateSettings({
+      ...settings,
+      lyrics: {
+        ...settings.lyrics,
+        romanize: settings.lyrics?.romanize ?? true,
+        romanizeMode: settings.lyrics?.romanizeMode || 'sub',
+        fullAnimation,
       },
     });
   };
@@ -194,7 +245,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               }`}
             >
               <Sparkles size={16} className={activeTab === 'visual' ? 'text-[#F4F4F0]' : ''} />
-              <span>Tampilan & Lirik</span>
+              <span>Tampilan & Tema</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('lyrics')}
+              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-[8px] text-xs font-medium transition-all cursor-pointer text-left ${
+                activeTab === 'lyrics'
+                  ? 'bg-[#1F1F23] text-[#F4F4F0] font-semibold'
+                  : 'text-[#8D8D93] hover:text-[#F4F4F0] hover:bg-[#17171A]'
+              }`}
+            >
+              <MessageSquareText size={16} className={activeTab === 'lyrics' ? 'text-[#F4F4F0]' : ''} />
+              <span>Lirik & Animasi</span>
             </button>
 
             <button
@@ -372,12 +435,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </span>
                   </div>
                 </div>
+              </div>
+            )}
 
+            {/* TAB 2: LYRICS & ANIMATION MOTION */}
+            {activeTab === 'lyrics' && (
+              <div className="space-y-6">
                 {/* Romanisasi Lirik Multi-Bahasa */}
-                <div className="pt-2">
+                <div>
                   <h4 className="text-sm font-semibold text-[#F4F4F0] mb-1">Romanisasi Lirik</h4>
                   <p className="text-xs text-[#8D8D93]">
-                    Konversi otomatis lirik non-Latin (Jepang, Korea, Mandarin, Rusia, dan lainnya) ke huruf Latin/Romaji agar mudah dibaca dan dinyanyikan.
+                    Konversi otomatis lirik non-Latin (Jepang, Korea, Mandarin, Rusia, dan lainnya) ke huruf Latin/Romaji.
                   </p>
                 </div>
 
@@ -426,6 +494,121 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           }`}
                         >
                           {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Mini Lyric Animation Selector with Live Motion Previews */}
+                <div className="pt-2 space-y-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-[#F4F4F0] mb-1">Animasi Mini Lirik (Side Player)</h4>
+                    <p className="text-xs text-[#8D8D93]">
+                      Gaya transisi pergantian baris lirik tunggal di atas judul lagu. Pratinjau animasi berjalan langsung pada setiap kartu.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    {MINI_LYRIC_ANIMATIONS.map((opt) => {
+                      const activeStyle = settings.lyrics?.miniAnimation || 'slide_up';
+                      const isSelected = activeStyle === opt.id;
+                      const sampleLines = ['And I am wondering...', 'On the city harbor'];
+                      const currentIdx = previewTick % 2;
+                      const prevIdx = (previewTick + 1) % 2;
+
+                      return (
+                        <button
+                          key={opt.id}
+                          onClick={() => handleMiniLyricAnimChange(opt.id)}
+                          className={`p-3 rounded-[10px] text-left transition-all cursor-pointer flex flex-col gap-2 ${
+                            isSelected
+                              ? 'bg-[#34343A] text-[#F4F4F0]'
+                              : 'bg-[#1F1F23] text-[#8D8D93] hover:bg-[#28282E]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[#F4F4F0]">{opt.label}</span>
+                            {isSelected && <Check size={14} className="text-[#F4F4F0] flex-shrink-0" />}
+                          </div>
+
+                          {/* Live Looping Motion Preview Stage */}
+                          <div className="w-full h-11 rounded-[6px] bg-[#121214] px-2.5 flex items-center relative overflow-hidden">
+                            <span
+                              key={`mini-exit-${opt.id}-${previewTick}`}
+                              className={`${opt.exitClass} pointer-events-none absolute left-2.5 right-2.5 text-xs font-semibold text-[#F4F4F0]/55 truncate`}
+                            >
+                              {sampleLines[prevIdx]}
+                            </span>
+                            <span
+                              key={`mini-enter-${opt.id}-${previewTick}`}
+                              className={`${opt.enterClass} text-xs font-bold text-[#F4F4F0] truncate w-full`}
+                            >
+                              {sampleLines[currentIdx]}
+                            </span>
+                          </div>
+
+                          <p className="text-[10px] text-[#8D8D93] leading-tight">{opt.desc}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Full Page Lyric Animation Selector with Live Motion Previews */}
+                <div className="pt-2 space-y-3">
+                  <div>
+                    <h4 className="text-sm font-semibold text-[#F4F4F0] mb-1">Animasi Full Page Lirik</h4>
+                    <p className="text-xs text-[#8D8D93]">
+                      Gaya pergerakan daftar lirik pada panel lirik penuh dan layar penuh dengan akselerasi GPU 60 FPS.
+                    </p>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    {FULL_LYRIC_ANIMATIONS.map((opt) => {
+                      const activeStyle = settings.lyrics?.fullAnimation || 'kinetic_scale';
+                      const isSelected = activeStyle === opt.id;
+                      const activeSampleRow = previewTick % 3;
+                      const sampleRows = ['Melodi mengalir tenang', 'Menyapa malam yang sunyi', 'Bersama irama lagu'];
+
+                      return (
+                        <button
+                          key={opt.id}
+                          onClick={() => handleFullLyricAnimChange(opt.id)}
+                          className={`p-3 rounded-[10px] text-left transition-all cursor-pointer flex flex-col gap-2 ${
+                            isSelected
+                              ? 'bg-[#34343A] text-[#F4F4F0]'
+                              : 'bg-[#1F1F23] text-[#8D8D93] hover:bg-[#28282E]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[#F4F4F0]">{opt.label}</span>
+                            {isSelected && <Check size={14} className="text-[#F4F4F0] flex-shrink-0" />}
+                          </div>
+
+                          {/* Live 3-Line Looping Full Lyrics Motion Stage */}
+                          <div className="w-full h-[68px] rounded-[6px] bg-[#121214] px-3 py-1.5 flex flex-col justify-center gap-0.5 overflow-hidden">
+                            {sampleRows.map((text, rowIdx) => {
+                              const isAct = rowIdx === activeSampleRow;
+                              const isPst = rowIdx < activeSampleRow;
+                              const cls = getFullLyricRowMotionClasses(opt.id, isAct, isPst, '');
+                              return (
+                                <span
+                                  key={rowIdx}
+                                  className={`block text-[11px] font-bold leading-tight truncate origin-left text-[#F4F4F0] ${cls}`}
+                                  style={
+                                    isAct && opt.id === 'spotlight_glow'
+                                      ? { textShadow: '0 0 12px rgba(255,255,255,0.6)' }
+                                      : undefined
+                                  }
+                                >
+                                  {text}
+                                </span>
+                              );
+                            })}
+                          </div>
+
+                          <p className="text-[10px] text-[#8D8D93] leading-tight">{opt.desc}</p>
                         </button>
                       );
                     })}

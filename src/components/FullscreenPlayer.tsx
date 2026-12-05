@@ -1,8 +1,9 @@
 import React, { useState, useCallback, memo } from 'react';
-import { Track, LyricsRomanizeMode } from '../types/music';
+import { Track, LyricsRomanizeMode, FullLyricAnimationStyle } from '../types/music';
 import { useTrackCover } from '../utils/coverArt';
 import { useLyrics } from '../hooks/useLyrics';
 import { LyricLine } from '../services/lyricsService';
+import { getFullLyricRowMotionClasses } from '../utils/lyricAnimations';
 import {
   Minimize2,
   Play,
@@ -39,6 +40,7 @@ interface FullscreenPlayerProps {
   onSelectTrack?: (track: Track) => void;
   romanizeLyrics?: boolean;
   romanizeMode?: LyricsRomanizeMode;
+  fullLyricAnimation?: FullLyricAnimationStyle;
   onToggleRomanize?: () => void;
 }
 
@@ -49,28 +51,33 @@ interface FullscreenLyricRowProps {
   isPast: boolean;
   romanizeLyrics: boolean;
   romanizeMode: LyricsRomanizeMode;
+  fullAnimation: FullLyricAnimationStyle;
   onSelect: (line: LyricLine, index: number) => void;
   registerRef: (index: number, el: HTMLDivElement | null) => void;
 }
 
 const FullscreenLyricRow = memo<FullscreenLyricRowProps>(
-  ({ line, index, isActive, isPast, romanizeLyrics, romanizeMode, onSelect, registerRef }) => {
+  ({ line, index, isActive, isPast, romanizeLyrics, romanizeMode, fullAnimation, onSelect, registerRef }) => {
     const showSubRomanized = Boolean(romanizeLyrics && line.romanized && romanizeMode === 'sub');
     const primaryText =
       romanizeLyrics && line.romanized && romanizeMode === 'replace' ? line.romanized : line.text;
+    const motionClasses = getFullLyricRowMotionClasses(fullAnimation, isActive, isPast, 'hover:opacity-65');
 
     return (
       <div
         ref={(el) => registerRef(index, el)}
         onClick={() => onSelect(line, index)}
-        className={`cursor-pointer origin-left will-change-transform transition-[transform,opacity] duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+        className={`cursor-pointer origin-left text-white ${motionClasses}`}
+        style={
           isActive
-            ? 'text-white scale-100 opacity-100'
-            : isPast
-            ? 'text-white scale-[0.82] opacity-[0.38] hover:opacity-75'
-            : 'text-white scale-[0.82] opacity-[0.26] hover:opacity-60'
-        }`}
-        style={isActive ? { textShadow: '0 4px 24px rgba(255,255,255,0.32)' } : undefined}
+            ? {
+                textShadow:
+                  fullAnimation === 'spotlight_glow'
+                    ? '0 0 36px rgba(255,255,255,0.6)'
+                    : '0 4px 24px rgba(255,255,255,0.32)',
+              }
+            : undefined
+        }
       >
         <p className="text-3xl md:text-4xl lg:text-[42px] font-bold leading-tight tracking-tight">
           {primaryText}
@@ -111,6 +118,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
   onSelectTrack,
   romanizeLyrics = true,
   romanizeMode = 'sub',
+  fullLyricAnimation = 'kinetic_scale',
   onToggleRomanize,
 }) => {
   const [activeTab, setActiveTab] = useState<'lyrics' | 'main' | 'queue'>('lyrics');
@@ -350,6 +358,7 @@ export const FullscreenPlayer: React.FC<FullscreenPlayerProps> = ({
                     isPast={activeIndex !== -1 && idx < activeIndex}
                     romanizeLyrics={romanizeLyrics}
                     romanizeMode={romanizeMode}
+                    fullAnimation={fullLyricAnimation}
                     onSelect={handleLineClick}
                     registerRef={registerLineRef}
                   />

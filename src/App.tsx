@@ -71,6 +71,8 @@ export function App() {
       lyrics: {
         romanize: true,
         romanizeMode: 'sub',
+        miniAnimation: 'slide_up',
+        fullAnimation: 'kinetic_scale',
       },
       storage: {
         autoBackupPlaylists: true,
@@ -2120,6 +2122,8 @@ export function App() {
                   onToggleFullscreen={() => setIsFullscreenPlayerOpen(true)}
                   romanizeLyrics={settings.lyrics?.romanize ?? true}
                   romanizeMode={settings.lyrics?.romanizeMode || 'sub'}
+                  miniLyricAnimation={settings.lyrics?.miniAnimation || 'slide_up'}
+                  fullLyricAnimation={settings.lyrics?.fullAnimation || 'kinetic_scale'}
                   onToggleRomanize={handleToggleRomanizeLyrics}
                 />
               )}
@@ -2191,6 +2195,7 @@ export function App() {
           onSelectTrack={(t) => handleSelectTrack(t.id)}
           romanizeLyrics={settings.lyrics?.romanize ?? true}
           romanizeMode={settings.lyrics?.romanizeMode || 'sub'}
+          fullLyricAnimation={settings.lyrics?.fullAnimation || 'kinetic_scale'}
           onToggleRomanize={handleToggleRomanizeLyrics}
         />
       )}
